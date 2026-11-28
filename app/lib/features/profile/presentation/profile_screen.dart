@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -626,8 +625,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const SizedBox(height: 12),
             _buildOtaUpdateCard(
               context: context,
-              user: user,
-              couple: couple,
               otaRelease: otaRelease,
             ),
             const SizedBox(height: 24),
@@ -718,8 +715,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Widget _buildOtaUpdateCard({
     required BuildContext context,
-    required UserProfile user,
-    required CoupleSpace? couple,
     required OtaReleaseInfo? otaRelease,
   }) {
     final hasNewUpdate = otaRelease != null &&
@@ -727,8 +722,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           OtaUpdateService.currentBuildNumber,
           OtaUpdateService.currentVersionName,
         );
-    final hasAnyCloudUrl =
-        otaRelease != null && otaRelease.apkDownloadUrl.trim().isNotEmpty;
 
     return UsCard(
       padding: const EdgeInsets.all(18),
@@ -765,7 +758,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     Text(
                       hasNewUpdate
                           ? 'Versi Baru Tersedia (v${otaRelease.versionText})'
-                          : 'Versi Saat Ini: v${OtaUpdateService.currentVersionName} (Build ${OtaUpdateService.currentBuildNumber})',
+                          : 'Aplikasi Sudah Versi Terbaru (v${OtaUpdateService.currentVersionName})',
                       style: const TextStyle(
                         color: UsColors.textPrimary,
                         fontSize: 15,
@@ -776,7 +769,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     Text(
                       hasNewUpdate
                           ? 'Ketuk tombol di bawah untuk memperbarui langsung tanpa install ulang.'
-                          : 'Update langsung di dalam aplikasi tanpa kehilangan login & izin.',
+                          : 'Terhubung otomatis ke saluran rilis resmi GitHub (Build ${OtaUpdateService.currentBuildNumber}).',
                       style: const TextStyle(
                         color: UsColors.textSecondary,
                         fontSize: 12.5,
@@ -786,9 +779,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ],
                 ),
               ),
+              IconButton(
+                tooltip: 'Cek Pembaruan',
+                onPressed: () {
+                  ref.invalidate(latestOtaReleaseStreamProvider);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        hasNewUpdate
+                            ? 'Pembaruan v${otaRelease.versionText} tersedia!'
+                            : 'Aplikasi sudah menggunakan versi terbaru (v${OtaUpdateService.currentVersionName}).',
+                      ),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+                icon: const Icon(
+                  Icons.refresh_rounded,
+                  color: UsColors.textSecondary,
+                  size: 21,
+                ),
+              ),
             ],
           ),
-          if (hasAnyCloudUrl) ...[
+          // Tombol hanya muncul jika benar-benar ada versi yang LEBIH BARU dari versi yang terpasang
+          if (hasNewUpdate) ...[
             const SizedBox(height: 14),
             ElevatedButton.icon(
               onPressed: () => _startInAppOtaDownload(
@@ -797,9 +812,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 otaRelease.versionText,
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: hasNewUpdate
-                    ? const Color(0xFF16A34A)
-                    : UsColors.primaryBlue,
+                backgroundColor: const Color(0xFF16A34A),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(vertical: 13),
@@ -809,9 +822,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
               icon: const Icon(Icons.downloading_rounded, size: 20),
               label: Text(
-                hasNewUpdate
-                    ? 'Perbarui Langsung ke v${otaRelease.versionText}'
-                    : 'Unduh & Pasang Ulang v${otaRelease.versionText}',
+                'Perbarui Langsung ke v${otaRelease.versionText}',
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -819,28 +830,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: () => _showOtaLinkDialog(
-              context: context,
-              user: user,
-              couple: couple,
-              existingRelease: otaRelease,
-            ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: UsColors.textPrimary,
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            icon: const Icon(Icons.cloud_upload_outlined, size: 19),
-            label: const Text(
-              'Kirim / Pasang Link Update APK (Untuk Berdua)',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-            ),
-          ),
         ],
       ),
     );
@@ -853,7 +842,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   ) async {
     double progress = 0.0;
     String statusText = 'Menyiapkan pengunduhan...';
-    String? pendingFilePath;
+    bool waitingPermission = false;
     StateSetter? dialogSetState;
 
     showDialog<void>(
@@ -894,16 +883,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  if (pendingFilePath != null) ...[
+                  if (waitingPermission) ...[
                     const SizedBox(height: 14),
                     ElevatedButton(
                       onPressed: () async {
-                        final svc = ref.read(otaUpdateServiceProvider);
-                        final res = await svc.triggerNativeInstall(
-                          pendingFilePath!,
-                        );
-                        if (res == 'STARTED' && ctx.mounted) {
-                          Navigator.of(ctx).pop();
+                        try {
+                          final svc = ref.read(otaUpdateServiceProvider);
+                          final res = await svc.triggerNativeInstall('');
+                          if (res == 'STARTED' && ctx.mounted) {
+                            Navigator.of(ctx).pop();
+                          }
+                        } catch (e) {
+                          dialogSetState?.call(() {
+                            statusText = 'Gagal membuka pemasang: $e';
+                          });
                         }
                       },
                       style: ElevatedButton.styleFrom(
@@ -911,6 +904,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         foregroundColor: Colors.white,
                       ),
                       child: const Text('Lanjutkan Pasang Update'),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Tutup'),
                     ),
                   ],
                 ],
@@ -923,7 +921,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     try {
       final svc = ref.read(otaUpdateServiceProvider);
-      final targetPath = '${Directory.systemTemp.path}/Us-App-Update.apk';
       final result = await svc.downloadAndInstallApk(
         apkUrl: apkUrl,
         onProgress: (p, text) {
@@ -935,9 +932,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       );
       if (result == 'NEED_PERMISSION') {
         dialogSetState?.call(() {
-          pendingFilePath = targetPath;
+          waitingPermission = true;
           statusText =
-              'Izinkan "Instal aplikasi tidak dikenal" yang baru terbuka, lalu ketuk tombol di bawah untuk menyelesaikan update.';
+              'Aktifkan izin "Instal aplikasi tidak dikenal", lalu kembali ke aplikasi ini (pemasangan akan berjalan otomatis).';
         });
       } else {
         if (context.mounted) {
@@ -956,138 +953,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         );
       }
     }
-  }
-
-  Future<void> _showOtaLinkDialog({
-    required BuildContext context,
-    required UserProfile user,
-    required CoupleSpace? couple,
-    required OtaReleaseInfo? existingRelease,
-  }) async {
-    final urlCtrl = TextEditingController(
-      text: (existingRelease?.apkDownloadUrl.trim().isNotEmpty ?? false)
-          ? existingRelease!.apkDownloadUrl
-          : OtaUpdateService.githubLatestApkDownloadUrl,
-    );
-    final verCtrl = TextEditingController(
-      text: existingRelease != null
-          ? '${existingRelease.versionText}+${existingRelease.buildNumber + 1}'
-          : '${OtaUpdateService.currentVersionName}+${OtaUpdateService.currentBuildNumber + 1}',
-    );
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          title: const Text(
-            'Pembaruan Aplikasi (OTA)',
-            style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Masukkan link file APK (Google Drive / GitHub Release / Dropbox / Direct URL). Link ini akan otomatis muncul di HP Anda dan HP pasangan untuk di-update langsung dalam 1 ketukan tanpa install ulang.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: UsColors.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: verCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Nomor Versi Baru (contoh: 1.0.8+9)',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: urlCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Link Unduhan APK (Google Drive / Direct)',
-                    hintText: 'https://drive.google.com/file/d/.../view',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Batal'),
-            ),
-            if (couple != null)
-              OutlinedButton(
-                onPressed: () async {
-                  final rawUrl = urlCtrl.text.trim();
-                  if (rawUrl.isEmpty) return;
-                  final rawVer = verCtrl.text.trim();
-                  final parts = rawVer.split('+');
-                  final vName = parts.first.trim();
-                  final bNum = parts.length > 1
-                      ? (int.tryParse(parts[1].trim()) ??
-                            (OtaUpdateService.currentBuildNumber + 1))
-                      : (OtaUpdateService.currentBuildNumber + 1);
-                  try {
-                    await ref
-                        .read(otaUpdateServiceProvider)
-                        .publishOtaRelease(
-                          coupleId: couple.coupleId,
-                          creatorUid: user.uid,
-                          versionName: vName,
-                          buildNumber: bNum,
-                          apkUrl: rawUrl,
-                        );
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Link update berhasil dikirim ke HP Anda & pasangan!',
-                          ),
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text('$e')));
-                    }
-                  }
-                },
-                child: const Text('Kirim ke Pasangan'),
-              ),
-            ElevatedButton(
-              onPressed: () {
-                final rawUrl = urlCtrl.text.trim();
-                if (rawUrl.isEmpty) return;
-                final rawVer = verCtrl.text.trim();
-                Navigator.pop(ctx);
-                _startInAppOtaDownload(context, rawUrl, rawVer);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: UsColors.primaryBlue,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Update HP Ini'),
-            ),
-          ],
-        );
-      },
-    );
   }
 
   Widget _buildCircleActionBtn({

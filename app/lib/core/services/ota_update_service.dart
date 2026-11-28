@@ -41,8 +41,8 @@ class OtaReleaseInfo {
 /// - Memicu Native Android Package Installer (`FileProvider`) untuk melakukan **In-Place Update (Timpa Langsung)**
 ///   tanpa menghapus aplikasi lama, tanpa kehilangan sesi login, dan tanpa mereset izin lokasi.
 class OtaUpdateService {
-  static const String currentVersionName = '1.0.7';
-  static const int currentBuildNumber = 8;
+  static const String currentVersionName = '1.0.8';
+  static const int currentBuildNumber = 9;
   static const String currentFullVersion = '$currentVersionName+$currentBuildNumber';
   static const String githubOwner = 'MAG2603';
   static const String githubRepo = 'Us';
@@ -335,8 +335,17 @@ class OtaUpdateService {
       }
 
       final totalBytes = response.contentLength;
-      final tempDir = Directory.systemTemp;
-      final outFile = File('${tempDir.path}/Us-App-Update.apk');
+      String? savePath;
+      try {
+        savePath = await _nativeChannel.invokeMethod<String>(
+          'getOtaApkSavePath',
+        );
+      } catch (_) {}
+      final outFile = File(
+        (savePath != null && savePath.isNotEmpty)
+            ? savePath
+            : '${Directory.systemTemp.path}/Us-App-Update.apk',
+      );
       if (await outFile.exists()) {
         await outFile.delete();
       }

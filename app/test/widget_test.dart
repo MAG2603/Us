@@ -1278,8 +1278,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.8',
-        buildNumber: 9,
+        versionText: '1.0.9',
+        buildNumber: 10,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );

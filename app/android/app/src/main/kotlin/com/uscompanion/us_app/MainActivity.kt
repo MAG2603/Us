@@ -28,6 +28,7 @@ class MainActivity : FlutterActivity() {
     private val CHANNEL_NAME = "com.uscompanion.us_app/custom_notification"
     private val NOTIFICATION_CHANNEL_ID = "us_custom_distance_status_channel"
     private val NOTIFICATION_ID = 999
+    private var pendingApkPathAfterPermission: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -224,15 +225,24 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                         }
                     }
+                    "getOtaApkSavePath" -> {
+                        try {
+                            val otaFile = File(cacheDir, "Us-App-Update.apk")
+                            result.success(otaFile.absolutePath)
+                        } catch (e: Exception) {
+                            result.error("OTA_PATH_ERROR", e.message, null)
+                        }
+                    }
                     "installApkFile" -> {
                         try {
-                            val filePath = call.argument<String>("filePath") ?: ""
+                            val filePath = call.argument<String>("filePath") ?: File(cacheDir, "Us-App-Update.apk").absolutePath
                             val apkFile = File(filePath)
                             if (!apkFile.exists()) {
-                                result.error("APK_NOT_FOUND", "File pembaruan APK tidak ditemukan", null)
+                                result.error("APK_NOT_FOUND", "File pembaruan APK tidak ditemukan di $filePath", null)
                                 return@setMethodCallHandler
                             }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                                pendingApkPathAfterPermission = apkFile.absolutePath
                                 val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                                     data = Uri.parse("package:$packageName")
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -241,16 +251,8 @@ class MainActivity : FlutterActivity() {
                                 result.success("NEED_PERMISSION")
                                 return@setMethodCallHandler
                             }
-                            val apkUri = FileProvider.getUriForFile(
-                                this,
-                                "$packageName.fileprovider",
-                                apkFile
-                            )
-                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-                            }
-                            startActivity(installIntent)
+                            pendingApkPathAfterPermission = null
+                            launchApkPackageInstaller(apkFile)
                             result.success("STARTED")
                         } catch (e: Exception) {
                             result.error("INSTALL_APK_ERROR", e.message, null)
@@ -338,6 +340,49 @@ class MainActivity : FlutterActivity() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
         notificationManager.notify(NOTIFICATION_ID, builder.build())
+    }
+
+    private fun launchApkPackageInstaller(apkFile: File) {
+        val targetFile = if (apkFile.parentFile?.canonicalPath == cacheDir.canonicalPath) {
+            apkFile
+        } else {
+            val copied = File(cacheDir, "Us-App-Update.apk")
+            apkFile.copyTo(copied, overwrite = true)
+            copied
+        }
+        val apkUri = FileProvider.getUriForFile(
+            this,
+            "$packageName.fileprovider",
+            targetFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        }
+        startActivity(installIntent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Jika pengguna baru saja mengizinkan "Instal aplikasi tidak dikenal" dan kembali ke aplikasi,
+        // langsung jalankan pemasang APK secara otomatis tanpa perlu mengetuk tombol lagi!
+        val pendingPath = pendingApkPathAfterPermission
+        if (pendingPath != null) {
+            val canInstall = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                packageManager.canRequestPackageInstalls()
+            } else {
+                true
+            }
+            if (canInstall) {
+                pendingApkPathAfterPermission = null
+                val file = File(pendingPath)
+                if (file.exists()) {
+                    try {
+                        launchApkPackageInstaller(file)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     private fun cancelCustomNotification() {
