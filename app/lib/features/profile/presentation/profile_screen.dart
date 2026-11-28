@@ -933,13 +933,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       if (result == 'NEED_PERMISSION') {
         dialogSetState?.call(() {
           waitingPermission = true;
+          progress = 1.0;
           statusText =
-              'Aktifkan izin "Instal aplikasi tidak dikenal", lalu kembali ke aplikasi ini (pemasangan akan berjalan otomatis).';
+              'Aktifkan izin "Instal aplikasi tidak dikenal", lalu ketuk tombol hijau di bawah untuk memasang update.';
         });
       } else {
-        if (context.mounted) {
-          Navigator.of(context, rootNavigator: true).pop();
-        }
+        dialogSetState?.call(() {
+          waitingPermission = true;
+          progress = 1.0;
+          statusText =
+              'Unduhan selesai (100%). Jika jendela instalasi belum muncul otomatis, ketuk tombol hijau di bawah.';
+        });
       }
     } catch (e) {
       if (context.mounted) {

@@ -235,7 +235,12 @@ class MainActivity : FlutterActivity() {
                     }
                     "installApkFile" -> {
                         try {
-                            val filePath = call.argument<String>("filePath") ?: File(cacheDir, "Us-App-Update.apk").absolutePath
+                            val rawPath = call.argument<String>("filePath")
+                            val filePath = if (rawPath.isNullOrBlank()) {
+                                File(cacheDir, "Us-App-Update.apk").absolutePath
+                            } else {
+                                rawPath
+                            }
                             val apkFile = File(filePath)
                             if (!apkFile.exists()) {
                                 result.error("APK_NOT_FOUND", "File pembaruan APK tidak ditemukan di $filePath", null)
