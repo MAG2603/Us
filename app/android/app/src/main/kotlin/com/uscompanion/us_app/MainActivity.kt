@@ -1,0 +1,355 @@
+package com.uscompanion.us_app
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.RemoteViews
+import androidx.core.app.NotificationCompat
+import androidx.core.content.FileProvider
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+
+class MainActivity : FlutterActivity() {
+    companion object {
+        @Volatile
+        var isFlutterEngineActive: Boolean = false
+    }
+
+    private val CHANNEL_NAME = "com.uscompanion.us_app/custom_notification"
+    private val NOTIFICATION_CHANNEL_ID = "us_custom_distance_status_channel"
+    private val NOTIFICATION_ID = 999
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        isFlutterEngineActive = true
+        UsPersistentLocationService.startOrSyncService(this, forceSync = false)
+
+        createNotificationChannel()
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getBatteryInfo" -> {
+                        try {
+                            val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                            val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                            val rawScale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                            var level = if (rawLevel >= 0 && rawScale > 0) {
+                                ((rawLevel * 100) / rawScale)
+                            } else -1
+
+                            if (level !in 0..100) {
+                                val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+                                val propLevel = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                                if (propLevel in 0..100) {
+                                    level = propLevel
+                                }
+                            }
+
+                            val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                                    status == BatteryManager.BATTERY_STATUS_FULL
+
+                            result.success(mapOf(
+                                "batteryLevel" to if (level in 0..100) level else null,
+                                "isCharging" to isCharging
+                            ))
+                        } catch (e: Exception) {
+                            result.error("BATTERY_ERROR", e.message, null)
+                        }
+                    }
+                    "showCustomNotification" -> {
+                        val name1 = call.argument<String>("name1") ?: "Affan"
+                        val name2 = call.argument<String>("name2") ?: "Desy"
+                        val distance = call.argument<String>("distance") ?: "124 km"
+                        val daysTogether = call.argument<String>("daysTogether") ?: "467 Hari"
+                        val isMale1 = call.argument<Boolean>("isMale1") ?: true
+                        val isMale2 = call.argument<Boolean>("isMale2") ?: !isMale1
+                        val isOngoing = call.argument<Boolean>("isOngoing") ?: false
+
+                        showCustomDistanceNotification(
+                            name1 = name1,
+                            name2 = name2,
+                            distance = distance,
+                            daysTogether = daysTogether,
+                            isMale1 = isMale1,
+                            isMale2 = isMale2,
+                            isOngoing = isOngoing
+                        )
+                        result.success(true)
+                    }
+                    "cancelCustomNotification" -> {
+                        cancelCustomNotification()
+                        result.success(true)
+                    }
+                    "openStreetView" -> {
+                        try {
+                            val lat = call.argument<Double>("latitude") ?: 0.0
+                            val lng = call.argument<Double>("longitude") ?: 0.0
+                            // 1. Coba buka Google Street View native panorama di aplikasi Google Maps
+                            val streetViewUri = Uri.parse("google.streetview:cbll=$lat,$lng")
+                            val streetViewIntent = Intent(Intent.ACTION_VIEW, streetViewUri).apply {
+                                setPackage("com.google.android.apps.maps")
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            startActivity(streetViewIntent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            // 2. Fallback ke URL Google Maps Web Street View bila app Google Maps belum terpasang
+                            try {
+                                val lat = call.argument<Double>("latitude") ?: 0.0
+                                val lng = call.argument<Double>("longitude") ?: 0.0
+                                val webUri = Uri.parse("https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=$lat,$lng")
+                                val webIntent = Intent(Intent.ACTION_VIEW, webUri).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                                startActivity(webIntent)
+                                result.success(true)
+                            } catch (err: Exception) {
+                                result.error("STREET_VIEW_ERROR", err.message, null)
+                            }
+                        }
+                    }
+                    "openGoogleMaps" -> {
+                        try {
+                            val lat = call.argument<Double>("latitude") ?: 0.0
+                            val lng = call.argument<Double>("longitude") ?: 0.0
+                            val label = call.argument<String>("label") ?: "Lokasi"
+                            val uri = Uri.parse("geo:$lat,$lng?q=$lat,$lng($label)")
+                            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("MAPS_ERROR", e.message, null)
+                        }
+                    }
+                    "isIgnoringBatteryOptimizations" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                                val isIgnoring = powerManager?.isIgnoringBatteryOptimizations(packageName) ?: false
+                                result.success(isIgnoring)
+                            } else {
+                                result.success(true)
+                            }
+                        } catch (e: Exception) {
+                            result.success(true)
+                        }
+                    }
+                    "requestIgnoreBatteryOptimizations" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                                val isIgnoring = powerManager?.isIgnoringBatteryOptimizations(packageName) ?: false
+                                if (!isIgnoring) {
+                                    // Gunakan pop-up dialog 1-ketukan langsung (tanpa membuka daftar pengaturan manual)
+                                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:$packageName")
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    startActivity(intent)
+                                }
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            // Jangan paksa buka halaman Settings manual bila perangkat tidak mendukung dialog langsung
+                            result.success(false)
+                        }
+                    }
+                    "syncNativeLocationConfig" -> {
+                        try {
+                            val uid = call.argument<String>("uid") ?: ""
+                            val coupleId = call.argument<String>("coupleId") ?: ""
+                            val sharingEnabled = call.argument<Boolean>("sharingEnabled") ?: true
+                            val placesJson = call.argument<String>("placesJson")
+
+                            val prefs = getSharedPreferences(
+                                UsPersistentLocationService.PREFS_NAME,
+                                Context.MODE_PRIVATE
+                            )
+                            val editor = prefs.edit()
+                                .putString(UsPersistentLocationService.KEY_UID, uid)
+                                .putString(UsPersistentLocationService.KEY_COUPLE_ID, coupleId)
+                                .putBoolean(UsPersistentLocationService.KEY_SHARING_ENABLED, sharingEnabled)
+                            if (placesJson != null) {
+                                editor.putString(UsPersistentLocationService.KEY_PLACES_JSON, placesJson)
+                            }
+                            editor.apply()
+
+                            if (sharingEnabled && uid.isNotBlank()) {
+                                UsPersistentLocationService.startOrSyncService(this, forceSync = false)
+                            } else {
+                                UsPersistentLocationService.stopPersistentService(this)
+                            }
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SYNC_NATIVE_LOC_ERROR", e.message, null)
+                        }
+                    }
+                    "stopNativeLocationService" -> {
+                        try {
+                            val prefs = getSharedPreferences(
+                                UsPersistentLocationService.PREFS_NAME,
+                                Context.MODE_PRIVATE
+                            )
+                            prefs.edit()
+                                .putBoolean(UsPersistentLocationService.KEY_SHARING_ENABLED, false)
+                                .apply()
+                            UsPersistentLocationService.stopPersistentService(this)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("STOP_NATIVE_LOC_ERROR", e.message, null)
+                        }
+                    }
+                    "canInstallApkPackages" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                result.success(packageManager.canRequestPackageInstalls())
+                            } else {
+                                result.success(true)
+                            }
+                        } catch (_: Exception) {
+                            result.success(true)
+                        }
+                    }
+                    "installApkFile" -> {
+                        try {
+                            val filePath = call.argument<String>("filePath") ?: ""
+                            val apkFile = File(filePath)
+                            if (!apkFile.exists()) {
+                                result.error("APK_NOT_FOUND", "File pembaruan APK tidak ditemukan", null)
+                                return@setMethodCallHandler
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                                val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                                    data = Uri.parse("package:$packageName")
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                                startActivity(permIntent)
+                                result.success("NEED_PERMISSION")
+                                return@setMethodCallHandler
+                            }
+                            val apkUri = FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                apkFile
+                            )
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            }
+                            startActivity(installIntent)
+                            result.success("STARTED")
+                        } catch (e: Exception) {
+                            result.error("INSTALL_APK_ERROR", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val name = "Status Pasangan (Live)"
+            val descriptionText = "Menampilkan jarak dan hari bersama pasangan di bilah notifikasi HP"
+            val importance = NotificationManager.IMPORTANCE_LOW
+            val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, name, importance).apply {
+                description = descriptionText
+                setShowBadge(false)
+            }
+            val notificationManager: NotificationManager =
+                getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            notificationManager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun showCustomDistanceNotification(
+        name1: String,
+        name2: String,
+        distance: String,
+        daysTogether: String,
+        isMale1: Boolean,
+        isMale2: Boolean,
+        isOngoing: Boolean
+    ) {
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        // RemoteViews layout khusus sesuai permintaan presisi pengguna
+        val remoteViews = RemoteViews(packageName, R.layout.notification_custom_distance)
+
+        // Bersihkan nama agar muat rapi di bawah avatar (ambil kata pertama jika terlalu panjang)
+        val firstName1 = name1.trim().split(" ").firstOrNull()?.takeIf { it.isNotEmpty() } ?: name1
+        val firstName2 = name2.trim().split(" ").firstOrNull()?.takeIf { it.isNotEmpty() } ?: name2
+
+        // Set Sisi Kiri: Maskot 1 (Biru jika Pria, Pink jika Wanita) & Nama 1
+        remoteViews.setImageViewResource(
+            R.id.iv_maskot_left,
+            if (isMale1) R.drawable.ic_mascot_blue else R.drawable.ic_mascot_pink
+        )
+        remoteViews.setTextViewText(R.id.tv_name_left, firstName1)
+
+        // Set Sisi Tengah: Baris 1 "Jarak kita: 124 km", Baris 2 "Kita bersama-sama 467 Hari"
+        val distanceText = if (distance.startsWith("Jarak kita:")) distance else "Jarak kita: $distance"
+        remoteViews.setTextViewText(R.id.tv_distance_title, distanceText)
+
+        val daysText = if (daysTogether.startsWith("Kita bersama-sama")) daysTogether else "Kita bersama-sama $daysTogether"
+        remoteViews.setTextViewText(R.id.tv_days_together, daysText)
+
+        // Set Sisi Kanan: Maskot 2 (Pink jika wanita, Biru jika pria) & Nama 2
+        remoteViews.setImageViewResource(
+            R.id.iv_maskot_right,
+            if (isMale2) R.drawable.ic_mascot_blue else R.drawable.ic_mascot_pink
+        )
+        remoteViews.setTextViewText(R.id.tv_name_right, firstName2)
+
+        // Intent saat notifikasi diketuk: Buka aplikasi
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+
+        val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(remoteViews)
+            .setCustomBigContentView(remoteViews)
+            .setContentIntent(pendingIntent)
+            .setOngoing(isOngoing)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+
+        notificationManager.notify(NOTIFICATION_ID, builder.build())
+    }
+
+    private fun cancelCustomNotification() {
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(NOTIFICATION_ID)
+    }
+
+    override fun onDestroy() {
+        isFlutterEngineActive = false
+        // Pastikan layanan lokasi mandiri 24/7 tetap hidup walaupun MainActivity dihancurkan OS
+        UsPersistentLocationService.startOrSyncService(applicationContext, forceSync = true)
+        super.onDestroy()
+    }
+}

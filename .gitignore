@@ -1,0 +1,55 @@
+# macOS & iCloud
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+*.icloud
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+service-account*.json
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase/
+
+# Flutter / Dart build artifacts
+**/build/
+**/.dart_tool/
+**/.packages
+**/.pub-cache/
+**/.pub/
+**/pubspec.lock
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/ephemeral/
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/android/.gradle/
+**/android/captures/
+**/android/local.properties
+**/android/key.properties
+**/android/app/debug
+**/android/app/profile
+**/android/app/release
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# Release APK Binary (didistribusikan via GitHub Releases Asset)
+Us-App-Release.apk

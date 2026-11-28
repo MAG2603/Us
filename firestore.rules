@@ -1,0 +1,639 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — "Us" Private Couple Companion App (Spark Plan)
+// ===============================================================
+//
+// This security rules file enforces the data structures and business
+// invariants defined in docs/database_schema.md and security.md:
+//
+// 1. Collection: users/{uid}
+//    Fields:
+//      - uid: string (required, immutable, == uid)
+//      - email: string (required, 1..254 chars)
+//      - displayName: string (required, 1..50 chars)
+//      - birthday: string? (optional/nullable, YYYY-MM-DD, <= 20 chars)
+//      - activeCoupleId: string? (optional/nullable, <= 128 chars)
+//      - partnerUid: string? (optional/nullable, <= 128 chars)
+//      - createdAt: timestamp (required/optional)
+//      - updatedAt: timestamp (required/optional)
+//
+// 2. Subcollection: users/{uid}/location/settings
+//    Fields:
+//      - uid: string (required, == uid)
+//      - coupleId: string? (optional/nullable, <= 128 chars)
+//      - sharingEnabled: bool (required)
+//      - homeLabel: string? (optional/nullable, <= 100 chars)
+//      - homeLatitude: number? (optional/nullable, -90..90)
+//      - homeLongitude: number? (optional/nullable, -180..180)
+//      - homeRadiusMeters: number? (optional/nullable, 50..500)
+//      - updatedAt: timestamp? (optional)
+//
+// 3. Subcollection: users/{uid}/location/current
+//    Fields:
+//      - uid: string (required, == uid)
+//      - coupleId: string? (optional/nullable, <= 128 chars)
+//      - latitude: number (required, -90..90)
+//      - longitude: number (required, -180..180)
+//      - horizontalAccuracyMeters: number (required, >= 0)
+//      - speedMetersPerSecond: number? (optional/nullable, >= 0)
+//      - headingDegrees: number? (optional/nullable, 0..360)
+//      - altitudeMeters: number? (optional/nullable)
+//      - activityEstimate: string? (optional, in ['at_home', 'stationary', 'walking_likely', 'vehicle_likely', 'unknown'])
+//      - isPrecisionReduced: bool? (optional)
+//      - isMocked: bool? (optional)
+//      - batteryLevel: int? (optional/nullable, 0..100)
+//      - isCharging: bool? (optional/nullable)
+//      - networkType: string? (optional/nullable, <= 32 chars)
+//      - wifiName: string? (optional/nullable, <= 64 chars)
+//      - currentPlaceName: string? (optional/nullable, <= 100 chars)
+//      - recordedAt: timestamp (required)
+//      - receivedAt: timestamp (required, == request.time)
+//
+// 3b. Subcollection: users/{uid}/location/ping  (written by linked partner)
+//    Fields (exactly these two keys):
+//      - requestedBy: string (required, == request.auth.uid)
+//      - requestedAt: timestamp (required, == request.time; updates rate-limited to > 10s apart)
+//
+// 4. Subcollection: users/{uid}/deviceTokens/{tokenId}
+//    Fields:
+//      - token: string? (optional, <= 512 chars)
+//      - platform: string? (optional, <= 32 chars)
+//      - updatedAt: timestamp? (optional)
+//
+// 5. Collection: couples/{coupleId}
+//    Fields:
+//      - coupleId: string? (optional, == coupleId)
+//      - memberUids: list<string> (required, size 1..2)
+//      - memberNames: map<string, string>? (optional, size <= 2)
+//      - status: string (required, in ['pending', 'active', 'disconnected'])
+//      - relationshipStartDate: string? (optional, <= 20 chars)
+//      - timezone: string? (optional, <= 64 chars)
+//      - savingsBalanceIdr: int (required, >= 0)
+//      - savingsGoalTitle: string? (optional/nullable, <= 100 chars)
+//      - savingsGoalTargetIdr: int? (optional/nullable, >= 0)
+//      - lastTransactionId: string? (optional/nullable, <= 128 chars)
+//      - createdAt: timestamp? (optional)
+//      - updatedAt: timestamp? (optional)
+//
+// 6. Subcollection: couples/{coupleId}/members/{memberUid}
+//    Fields:
+//      - uid: string (required, == memberUid)
+//      - displayName: string (required, 1..50 chars)
+//      - joinedAt: timestamp? (optional)
+//      - status: string (required, in ['active', 'disconnected'])
+//
+// 7. Collection: invites/{inviteCodeHash}
+//    Fields:
+//      - inviteCodeHash: string? (optional, <= 128 chars)
+//      - coupleId: string (required, 1..128 chars)
+//      - creatorUid: string (required, == request.auth.uid on create)
+//      - creatorName: string? (optional, <= 50 chars)
+//      - status: string (required, in ['pending', 'accepted', 'revoked'])
+//      - expiresAt: timestamp (required, > request.time on create)
+//      - createdAt: timestamp? (optional)
+//      - acceptedByUid: string? (optional/nullable, <= 128 chars)
+//
+// 8. Subcollection: couples/{coupleId}/importantDates/{dateId}
+//    Fields:
+//      - dateId: string? (optional, <= 128 chars)
+//      - title: string (required, 1..80 chars)
+//      - date: string (required, 1..20 chars, YYYY-MM-DD)
+//      - category: string (required, in ['anniversary', 'birthday', 'custom'])
+//      - isRecurringYearly: bool? (optional)
+//      - reminderDaysBefore: list<int>? (optional, size <= 10)
+//      - note: string? (optional/nullable, <= 250 chars)
+//      - isArchived: bool? (optional)
+//      - createdByUid: string? (optional, <= 128 chars)
+//      - createdAt: timestamp? (optional)
+//      - updatedAt: timestamp? (optional)
+//
+// 9. Subcollection: couples/{coupleId}/transactions/{transactionId}
+//    Fields (Savings Ledger):
+//      - transactionId: string (required, == transactionId)
+//      - idempotencyKey: string (required, == transactionId)
+//      - type: string (required, in ['deposit', 'withdrawal', 'reversal', 'adjustment'])
+//      - amountIdr: int (required, > 0)
+//      - balanceBeforeIdr: int (required, >= 0)
+//      - balanceAfterIdr: int (required, >= 0)
+//      - actorUid: string (required, == request.auth.uid)
+//      - actorNameSnapshot: string? (optional, <= 50 chars)
+//      - note: string (required, 0..200 chars)
+//      - status: string (required, == 'posted')
+//      - reversesTransactionId: string? (optional/nullable, <= 128 chars)
+//      - createdAt: timestamp (required)
+//
+// 10. Subcollection: couples/{coupleId}/places/{placeId}
+//     Fields (Shared Geofence Places):
+//       - placeId: string? (optional, == placeId)
+//       - name: string (required, 1..100 chars)
+//       - latitude: number (required, -90..90)
+//       - longitude: number (required, -180..180)
+//       - radiusMeters: number (required, 20..2000)
+//       - iconName: string? (optional/nullable, <= 50 chars)
+//       - createdByUid: string? (optional/nullable, <= 128 chars)
+//       - createdAt: timestamp? (optional)
+//       - updatedAt: timestamp? (optional)
+//
+// 11. Subcollection: couples/{coupleId}/stayHistory/{stayId}
+//     Fields:
+//       - stayId: string? (optional/== stayId, <= 128 chars)
+//       - uid: string (required, member of couple)
+//       - placeName: string (required, 1..150 chars)
+//       - fullAddress: string (required, 1..500 chars)
+//       - latitude: number (-90..90)
+//       - longitude: number (-180..180)
+//       - status: string (in ['tinggal', 'perjalanan'])
+//       - arrivedAt: timestamp (required)
+//       - departedAt: timestamp? (optional/nullable)
+//       - createdAt: timestamp? (optional)
+//       - updatedAt: timestamp? (optional)
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document/path
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Validate optional/nullable string field with length constraints
+    function isOptionalOrNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Check if the caller is the partner of users/{uid}
+    function isPartnerOf(uid) {
+      let targetUserPath = /databases/$(database)/documents/users/$(uid);
+      let callerUserPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAuthenticated() &&
+             request.auth.uid != uid &&
+             (
+               // a) Target user has recorded caller as partnerUid
+               (exists(targetUserPath) &&
+                ('partnerUid' in get(targetUserPath).data) &&
+                get(targetUserPath).data.partnerUid == request.auth.uid) ||
+               // b) Caller has recorded target user as partnerUid
+               (exists(callerUserPath) &&
+                ('partnerUid' in get(callerUserPath).data) &&
+                get(callerUserPath).data.partnerUid == uid) ||
+               // c) Both users share the same non-null activeCoupleId
+               (exists(targetUserPath) &&
+                exists(callerUserPath) &&
+                ('activeCoupleId' in get(targetUserPath).data) &&
+                get(targetUserPath).data.activeCoupleId != null &&
+                get(targetUserPath).data.activeCoupleId != '' &&
+                ('activeCoupleId' in get(callerUserPath).data) &&
+                get(callerUserPath).data.activeCoupleId != null &&
+                get(callerUserPath).data.activeCoupleId != '' &&
+                get(targetUserPath).data.activeCoupleId == get(callerUserPath).data.activeCoupleId)
+             );
+    }
+
+    // Check if location sharing is enabled in users/{uid}/location/settings
+    // Defaults to true unless explicitly disabled (sharingEnabled == false)
+    function isLocationSharingEnabled(uid) {
+      let settingsPath = /databases/$(database)/documents/users/$(uid)/location/settings;
+      return !exists(settingsPath) ||
+             (!('sharingEnabled' in get(settingsPath).data) || get(settingsPath).data.sharingEnabled != false);
+    }
+
+    // Check if the caller is an active member of couples/{coupleId}
+    function isCoupleMember(coupleId) {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/couples/$(coupleId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/couples/$(coupleId)).data.memberUids;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return data.uid is string &&
+             data.uid == uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 50 &&
+             isOptionalOrNullableString(data, 'email', 1, 254) &&
+             isOptionalOrNullableString(data, 'birthday', 1, 20) &&
+             isOptionalOrNullableString(data, 'activeCoupleId', 1, 128) &&
+             isOptionalOrNullableString(data, 'partnerUid', 1, 128);
+    }
+
+    function isValidLocationSettings(data, uid) {
+      return data.uid is string &&
+             data.uid == uid &&
+             data.sharingEnabled is bool &&
+             isOptionalOrNullableString(data, 'coupleId', 1, 128) &&
+             isOptionalOrNullableString(data, 'homeLabel', 0, 100) &&
+             (!('homeLatitude' in data) || data.homeLatitude == null || (data.homeLatitude is number && data.homeLatitude >= -90 && data.homeLatitude <= 90)) &&
+             (!('homeLongitude' in data) || data.homeLongitude == null || (data.homeLongitude is number && data.homeLongitude >= -180 && data.homeLongitude <= 180)) &&
+             (!('homeRadiusMeters' in data) || data.homeRadiusMeters == null || (data.homeRadiusMeters is number && data.homeRadiusMeters >= 50 && data.homeRadiusMeters <= 500));
+    }
+
+    function isValidCurrentLocation(data, uid) {
+      return data.uid is string &&
+             data.uid == uid &&
+             data.latitude is number &&
+             data.latitude >= -90 &&
+             data.latitude <= 90 &&
+             data.longitude is number &&
+             data.longitude >= -180 &&
+             data.longitude <= 180 &&
+             data.horizontalAccuracyMeters is number &&
+             data.horizontalAccuracyMeters >= 0 &&
+             data.recordedAt is timestamp &&
+             data.receivedAt == request.time &&
+             isOptionalOrNullableString(data, 'coupleId', 1, 128) &&
+             isOptionalOrNullableString(data, 'currentPlaceName', 0, 100) &&
+             (!('speedMetersPerSecond' in data) || data.speedMetersPerSecond == null || (data.speedMetersPerSecond is number && data.speedMetersPerSecond >= 0)) &&
+             (!('headingDegrees' in data) || data.headingDegrees == null || (data.headingDegrees is number && data.headingDegrees >= 0 && data.headingDegrees <= 360)) &&
+             (!('altitudeMeters' in data) || data.altitudeMeters == null || data.altitudeMeters is number) &&
+             (!('activityEstimate' in data) || data.activityEstimate == null || data.activityEstimate in ['at_home', 'stationary', 'walking_likely', 'vehicle_likely', 'unknown']) &&
+             (!('isPrecisionReduced' in data) || data.isPrecisionReduced == null || data.isPrecisionReduced is bool) &&
+             (!('isMocked' in data) || data.isMocked == null || data.isMocked is bool) &&
+             (!('batteryLevel' in data) || data.batteryLevel == null || (data.batteryLevel is int && data.batteryLevel >= 0 && data.batteryLevel <= 100)) &&
+             (!('networkType' in data) || data.networkType == null || (data.networkType is string && data.networkType.size() <= 32)) &&
+             (!('wifiName' in data) || data.wifiName == null || (data.wifiName is string && data.wifiName.size() <= 64)) &&
+             (!('isCharging' in data) || data.isCharging == null || data.isCharging is bool);
+    }
+
+    function isValidDeviceToken(data) {
+      return isOptionalOrNullableString(data, 'uid', 1, 128) &&
+             isOptionalOrNullableString(data, 'token', 1, 512) &&
+             isOptionalOrNullableString(data, 'platform', 1, 32);
+    }
+
+    function isValidCoupleDoc(data) {
+      return data.memberUids is list &&
+             data.memberUids.size() >= 1 &&
+             data.memberUids.size() <= 2 &&
+             data.memberUids[0] is string &&
+             data.memberUids[0].size() >= 1 &&
+             data.memberUids[0].size() <= 128 &&
+             (data.memberUids.size() == 1 || (data.memberUids[1] is string && data.memberUids[1].size() >= 1 && data.memberUids[1].size() <= 128)) &&
+             data.status in ['pending', 'active', 'disconnected'] &&
+             data.savingsBalanceIdr is int &&
+             data.savingsBalanceIdr >= 0 &&
+             isOptionalOrNullableString(data, 'coupleId', 1, 128) &&
+             isOptionalOrNullableString(data, 'relationshipStartDate', 1, 20) &&
+             isOptionalOrNullableString(data, 'timezone', 1, 64) &&
+             isOptionalOrNullableString(data, 'savingsGoalTitle', 0, 100) &&
+             isOptionalOrNullableString(data, 'lastTransactionId', 1, 128) &&
+             (!('savingsGoalTargetIdr' in data) || data.savingsGoalTargetIdr == null || (data.savingsGoalTargetIdr is int && data.savingsGoalTargetIdr >= 0)) &&
+             (!('memberNames' in data) || data.memberNames == null || (data.memberNames is map && data.memberNames.size() <= 2));
+    }
+
+    // Case 5a: Second member joining a pending couple space
+    function isSecondMemberJoining(oldData, newData) {
+      return oldData.status == 'pending' &&
+             oldData.memberUids.size() == 1 &&
+             !(request.auth.uid in oldData.memberUids) &&
+             newData.memberUids.size() == 2 &&
+             newData.memberUids[0] == oldData.memberUids[0] &&
+             newData.memberUids[1] == request.auth.uid &&
+             newData.status == 'active' &&
+             newData.savingsBalanceIdr == oldData.savingsBalanceIdr;
+    }
+
+    // Case 5b: Active member updating metadata/dates/goal/disconnecting or adjusting savings balance
+    function isCoupleMetadataUpdate(oldData, newData) {
+      return request.auth.uid in oldData.memberUids &&
+             newData.savingsBalanceIdr is int &&
+             newData.savingsBalanceIdr >= 0 &&
+             newData.memberUids.size() <= 2;
+    }
+
+    // Case 5c: Atomic savings balance update verified against the newly created transaction document
+    function isAtomicSavingsBalanceUpdate(coupleId, oldData, newData) {
+      let txPath = /databases/$(database)/documents/couples/$(coupleId)/transactions/$(newData.lastTransactionId);
+      return request.auth.uid in oldData.memberUids &&
+             newData.memberUids == oldData.memberUids &&
+             newData.lastTransactionId is string &&
+             newData.lastTransactionId.size() >= 1 &&
+             newData.lastTransactionId.size() <= 128 &&
+             getAfter(txPath).data.balanceAfterIdr == newData.savingsBalanceIdr &&
+             getAfter(txPath).data.balanceBeforeIdr == oldData.savingsBalanceIdr &&
+             getAfter(txPath).data.actorUid == request.auth.uid;
+    }
+
+    function isValidCoupleMember(data, memberUid) {
+      return (!('uid' in data) || (data.uid is string && data.uid == memberUid)) &&
+             isOptionalOrNullableString(data, 'displayName', 1, 50) &&
+             (!('status' in data) || data.status in ['active', 'disconnected']);
+    }
+
+    function isValidInvite(data) {
+      return data.creatorUid is string &&
+             data.creatorUid.size() >= 1 &&
+             data.creatorUid.size() <= 128 &&
+             data.status in ['pending', 'accepted', 'revoked'] &&
+             data.expiresAt is timestamp &&
+             isOptionalOrNullableString(data, 'inviteCodeHash', 1, 128) &&
+             isOptionalOrNullableString(data, 'coupleId', 1, 128) &&
+             isOptionalOrNullableString(data, 'creatorName', 1, 50) &&
+             isOptionalOrNullableString(data, 'acceptedByUid', 1, 128);
+    }
+
+    function isValidImportantDate(data) {
+      return data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.date is string &&
+             data.date.size() >= 1 &&
+             data.date.size() <= 20 &&
+             data.category in ['anniversary', 'birthday', 'custom'] &&
+             isOptionalOrNullableString(data, 'dateId', 1, 128) &&
+             isOptionalOrNullableString(data, 'note', 0, 250) &&
+             isOptionalOrNullableString(data, 'createdByUid', 1, 128) &&
+             (!('isRecurringYearly' in data) || data.isRecurringYearly is bool) &&
+             (!('isArchived' in data) || data.isArchived is bool) &&
+             (!('reminderDaysBefore' in data) || (data.reminderDaysBefore is list && data.reminderDaysBefore.size() <= 10));
+    }
+
+    function isValidPlace(data, placeId) {
+      return (!('placeId' in data) || (data.placeId is string && data.placeId == placeId)) &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 100 &&
+             data.latitude is number &&
+             data.latitude >= -90 &&
+             data.latitude <= 90 &&
+             data.longitude is number &&
+             data.longitude >= -180 &&
+             data.longitude <= 180 &&
+             data.radiusMeters is number &&
+             data.radiusMeters >= 20 &&
+             data.radiusMeters <= 2000 &&
+             isOptionalOrNullableString(data, 'iconName', 0, 50) &&
+             isOptionalOrNullableString(data, 'createdByUid', 1, 128) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidTransactionCreate(coupleId, transactionId, data) {
+      let couplePath = /databases/$(database)/documents/couples/$(coupleId);
+      return data.transactionId == transactionId &&
+             data.idempotencyKey == transactionId &&
+             data.actorUid == request.auth.uid &&
+             data.amountIdr is int &&
+             data.amountIdr > 0 &&
+             data.type in ['deposit', 'withdrawal', 'reversal', 'adjustment'] &&
+             data.status == 'posted' &&
+             data.createdAt is timestamp &&
+             data.note is string &&
+             data.note.size() <= 200 &&
+             isOptionalOrNullableString(data, 'actorNameSnapshot', 1, 50) &&
+             isOptionalOrNullableString(data, 'reversesTransactionId', 1, 128) &&
+             data.balanceBeforeIdr == get(couplePath).data.savingsBalanceIdr &&
+             data.balanceAfterIdr is int &&
+             data.balanceAfterIdr >= 0 &&
+             (
+               ((data.type in ['deposit', 'adjustment']) &&
+                data.balanceAfterIdr == data.balanceBeforeIdr + data.amountIdr) ||
+               ((data.type in ['withdrawal', 'reversal']) &&
+                data.balanceAfterIdr == data.balanceBeforeIdr - data.amountIdr)
+             );
+    }
+
+    function isValidStayHistory(data, coupleId, stayId) {
+      return data.keys().hasOnly(['stayId', 'uid', 'placeName', 'fullAddress', 'latitude', 'longitude', 'status', 'arrivedAt', 'departedAt', 'createdAt', 'updatedAt']) &&
+             data.keys().hasAll(['uid', 'placeName', 'fullAddress', 'latitude', 'longitude', 'status', 'arrivedAt']) &&
+             data.uid is string &&
+             data.uid.size() >= 1 &&
+             data.uid.size() <= 128 &&
+             data.uid in get(/databases/$(database)/documents/couples/$(coupleId)).data.memberUids &&
+             data.placeName is string &&
+             data.placeName.size() >= 1 &&
+             data.placeName.size() <= 150 &&
+             data.fullAddress is string &&
+             data.fullAddress.size() >= 1 &&
+             data.fullAddress.size() <= 500 &&
+             data.latitude is number &&
+             data.latitude >= -90 &&
+             data.latitude <= 90 &&
+             data.longitude is number &&
+             data.longitude >= -180 &&
+             data.longitude <= 180 &&
+             data.status in ['tinggal', 'perjalanan'] &&
+             data.arrivedAt is timestamp &&
+             (!('stayId' in data) || data.stayId == null || (data.stayId is string && data.stayId == stayId && data.stayId.size() <= 128)) &&
+             (!('departedAt' in data) || data.departedAt == null || data.departedAt is timestamp) &&
+             (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Default Deny All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. User Profiles: users/{uid}
+    match /users/{uid} {
+      // Only owner or currently linked partner may fetch a user document; enumeration denied
+      allow get: if isAuthenticated() &&
+                    (isOwner(uid) || resource.data.partnerUid == request.auth.uid || isPartnerOf(uid));
+      allow list: if false;
+
+      allow create: if isOwner(uid) &&
+                       isValidUser(request.resource.data, uid) &&
+                       request.resource.data.email is string;
+
+      allow update: if isOwner(uid) &&
+                       isValidUser(request.resource.data, uid) &&
+                       request.resource.data.uid == resource.data.uid;
+
+      allow delete: if isOwner(uid);
+
+      // 3a. Location Privacy Settings: users/{uid}/location/settings
+      match /location/settings {
+        allow read: if isAuthenticated() &&
+                       (isOwner(uid) || isPartnerOf(uid));
+
+        allow create, update: if isOwner(uid) &&
+                                 isValidLocationSettings(request.resource.data, uid);
+
+        allow delete: if isOwner(uid);
+      }
+
+      // 3b. Current Location Telemetry: users/{uid}/location/current
+      match /location/current {
+        // Partner can read current location unless sharingEnabled == false is explicitly set
+        allow read: if isAuthenticated() &&
+                       (isOwner(uid) || (isPartnerOf(uid) && isLocationSharingEnabled(uid)));
+
+        // Owner can write current location with valid payload (independent of settings doc existence)
+        allow create, update: if isOwner(uid) &&
+                                 isValidCurrentLocation(request.resource.data, uid);
+
+        allow delete: if isOwner(uid);
+      }
+
+      // 3c. Live Location Request Ping: users/{uid}/location/ping
+      // Written by the linked PARTNER to ask the owner's device to refresh GPS now.
+      match /location/ping {
+        allow read: if isAuthenticated() &&
+                       (isOwner(uid) || isPartnerOf(uid));
+
+        allow create: if isAuthenticated() &&
+                         isPartnerOf(uid) &&
+                         request.resource.data.keys().hasAll(['requestedBy', 'requestedAt']) &&
+                         request.resource.data.keys().hasOnly(['requestedBy', 'requestedAt']) &&
+                         request.resource.data.requestedBy is string &&
+                         request.resource.data.requestedBy == request.auth.uid &&
+                         request.resource.data.requestedAt == request.time;
+
+        // Same validation as create, plus a 10-second rate limit between pings
+        allow update: if isAuthenticated() &&
+                         isPartnerOf(uid) &&
+                         request.resource.data.keys().hasAll(['requestedBy', 'requestedAt']) &&
+                         request.resource.data.keys().hasOnly(['requestedBy', 'requestedAt']) &&
+                         request.resource.data.requestedBy is string &&
+                         request.resource.data.requestedBy == request.auth.uid &&
+                         request.resource.data.requestedAt == request.time &&
+                         request.time > resource.data.requestedAt + duration.value(10, 's');
+
+        allow delete: if isOwner(uid);
+      }
+
+      // 4. Push Notification Device Tokens: users/{uid}/deviceTokens/{tokenId}
+      match /deviceTokens/{tokenId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) &&
+                                 isValidDeviceToken(request.resource.data);
+      }
+    }
+
+    // 5. Couple Spaces: couples/{coupleId}
+    match /couples/{coupleId} {
+      // Allow get for active members or pending couple during invite acceptance; list is allowed for members
+      allow get: if isAuthenticated() &&
+                    (request.auth.uid in resource.data.memberUids ||
+                     resource.data.status == 'pending');
+      allow list: if isAuthenticated() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isAuthenticated() &&
+                       isValidCoupleDoc(request.resource.data) &&
+                       request.resource.data.memberUids.size() == 1 &&
+                       request.resource.data.memberUids[0] == request.auth.uid &&
+                       request.resource.data.status == 'pending' &&
+                       request.resource.data.savingsBalanceIdr == 0;
+
+      allow update: if isAuthenticated() &&
+                       isValidCoupleDoc(request.resource.data) &&
+                       (
+                         isSecondMemberJoining(resource.data, request.resource.data) ||
+                         isCoupleMetadataUpdate(resource.data, request.resource.data) ||
+                         isAtomicSavingsBalanceUpdate(coupleId, resource.data, request.resource.data)
+                       );
+
+      allow delete: if false;
+
+      // 6. Couple Membership Records: couples/{coupleId}/members/{memberUid}
+      match /members/{memberUid} {
+        allow read: if isCoupleMember(coupleId);
+
+        allow create, update: if isAuthenticated() &&
+                                 request.auth.uid == memberUid &&
+                                 isValidCoupleMember(request.resource.data, memberUid) &&
+                                 request.auth.uid in getAfter(/databases/$(database)/documents/couples/$(coupleId)).data.memberUids;
+
+        allow delete: if false;
+      }
+
+      // 8. Shared Important Dates: couples/{coupleId}/importantDates/{dateId}
+      match /importantDates/{dateId} {
+        allow read: if isCoupleMember(coupleId);
+
+        allow create, update: if isCoupleMember(coupleId) &&
+                                 isValidImportantDate(request.resource.data);
+
+        allow delete: if isCoupleMember(coupleId);
+      }
+
+      // 9. Shared Savings Ledger Transactions: couples/{coupleId}/transactions/{transactionId}
+      match /transactions/{transactionId} {
+        allow read: if isCoupleMember(coupleId);
+
+        allow create: if isCoupleMember(coupleId) &&
+                         isValidTransactionCreate(coupleId, transactionId, request.resource.data);
+
+        // Allow update and delete for couple members
+        allow update: if isCoupleMember(coupleId) &&
+                         request.resource.data.amountIdr is int &&
+                         request.resource.data.amountIdr > 0 &&
+                         request.resource.data.type in ['deposit', 'withdrawal', 'reversal', 'adjustment'] &&
+                         request.resource.data.status == 'posted';
+
+        allow delete: if isCoupleMember(coupleId);
+      }
+
+      // 10. Shared Geofence Places: couples/{coupleId}/places/{placeId}
+      match /places/{placeId} {
+        allow read: if isCoupleMember(coupleId);
+
+        allow create, update: if isCoupleMember(coupleId) &&
+                                 isValidPlace(request.resource.data, placeId);
+
+        allow delete: if isCoupleMember(coupleId);
+      }
+
+      // 11. Shared 24-Hour Location Stay History: couples/{coupleId}/stayHistory/{stayId}
+      match /stayHistory/{stayId} {
+        allow read: if isCoupleMember(coupleId);
+        allow create, update: if isCoupleMember(coupleId) &&
+                                 isValidStayHistory(request.resource.data, coupleId, stayId);
+        allow delete: if isCoupleMember(coupleId);
+      }
+    }
+
+    // 7. Single-Use Invitation Tokens: invites/{inviteCodeHash}
+    match /invites/{inviteCodeHash} {
+      // Document ID is a 64-character SHA-256 hash of a high-entropy invite code.
+      // Knowing the document ID proves possession of the invite code; listing is strictly denied.
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isAuthenticated() &&
+                       isValidInvite(request.resource.data) &&
+                       request.resource.data.creatorUid == request.auth.uid &&
+                       request.resource.data.status == 'pending' &&
+                       request.resource.data.expiresAt is timestamp &&
+                       request.resource.data.expiresAt > request.time;
+
+      allow update: if isAuthenticated() &&
+                       isValidInvite(request.resource.data) &&
+                       resource.data.status == 'pending' &&
+                       request.resource.data.creatorUid == resource.data.creatorUid &&
+                       (
+                         (request.auth.uid == resource.data.creatorUid &&
+                          request.resource.data.status == 'revoked') ||
+                         (request.auth.uid != resource.data.creatorUid &&
+                          resource.data.expiresAt > request.time &&
+                          request.resource.data.status == 'accepted' &&
+                          request.resource.data.acceptedByUid == request.auth.uid)
+                       );
+
+      allow delete: if false;
+    }
+  }
+}
