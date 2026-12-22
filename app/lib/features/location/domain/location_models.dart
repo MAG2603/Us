@@ -471,7 +471,8 @@ class LocationIntelligence {
 
   static double _degToRad(double deg) => deg * (math.pi / 180.0);
 
-  /// Mengklasifikasikan status aktivitas secara konservatif.
+  /// Mengklasifikasikan status aktivitas secara konservatif dan cerdas (gabungan kecepatan sensor +
+  /// perpindahan antar titik + hysteresis agar tidak mudah loncat di lampu merah / drift dalam ruangan).
   static ActivityEstimate classifyActivity({
     required double latitude,
     required double longitude,
@@ -479,6 +480,7 @@ class LocationIntelligence {
     double? speedMetersPerSecond,
     LocationSample? previousSample,
     UserLocationSettings? settings,
+    DateTime? recordedAt,
   }) {
     // Jika akurasi terlalu buruk (> 60m), jangan menebak status gerak atau geofence rumah.
     if (horizontalAccuracyMeters > 60.0) {
@@ -499,42 +501,66 @@ class LocationIntelligence {
       }
     }
 
-    // 2. Hitung kecepatan efektif dari sensor GPS atau perpindahan sampel
-    double effectiveSpeedMps = speedMetersPerSecond ?? -1.0;
-    if ((effectiveSpeedMps < 0 || effectiveSpeedMps.isNaN) &&
-        previousSample != null) {
+    // 2. Hitung kecepatan efektif dari sensor GPS atau perpindahan sampel terhadap timestamp asli
+    double effectiveSpeedMps =
+        (speedMetersPerSecond != null && !speedMetersPerSecond.isNaN && speedMetersPerSecond >= 0)
+            ? speedMetersPerSecond
+            : -1.0;
+
+    double? displacementSpeedMps;
+    double distFromPrev = 0.0;
+    if (previousSample != null) {
+      final sampleTime = recordedAt ?? DateTime.now();
       final elapsedSeconds =
-          previousSample.recordedAt.difference(DateTime.now()).inSeconds.abs();
-      if (elapsedSeconds >= 3) {
-        final dist = distanceInMeters(
+          sampleTime.difference(previousSample.recordedAt).inSeconds.abs();
+      if (elapsedSeconds >= 3 && elapsedSeconds <= 300) {
+        distFromPrev = distanceInMeters(
           previousSample.latitude,
           previousSample.longitude,
           latitude,
           longitude,
         );
-        // Abaikan perpindahan kecil di bawah toleransi akurasi GPS (indoor multipath jitter)
-        if (dist >= 20.0 && dist >= horizontalAccuracyMeters) {
-          effectiveSpeedMps = dist / elapsedSeconds;
+        final noiseFloor = math.max(18.0, horizontalAccuracyMeters * 1.25);
+        if (distFromPrev >= noiseFloor) {
+          final rawSpd = distFromPrev / elapsedSeconds;
+          if (rawSpd <= 55.0) {
+            displacementSpeedMps = rawSpd;
+          }
         } else {
-          effectiveSpeedMps = 0.0;
+          displacementSpeedMps = 0.0;
         }
       }
+    }
+
+    if (effectiveSpeedMps < 0) {
+      effectiveSpeedMps = displacementSpeedMps ?? -1.0;
+    } else if (displacementSpeedMps != null &&
+        displacementSpeedMps >= 1.5 &&
+        effectiveSpeedMps < 0.8) {
+      // Sensor speed terlambat/0 padahal koordinat nyata sudah berpindah jauh
+      effectiveSpeedMps = displacementSpeedMps;
     }
 
     if (effectiveSpeedMps < 0) {
       return ActivityEstimate.unknown;
     }
 
-    if (effectiveSpeedMps < 1.0) {
+    // 3. Hysteresis ringan: jika sampel sebelumnya sedang bergerak, perlambatan singkat (lampu merah)
+    // tidak langsung diubah menjadi diam jika baru melambat sedikit.
+    final prevWasMoving = previousSample != null &&
+        (previousSample.activityEstimate == ActivityEstimate.vehicleLikely ||
+            previousSample.activityEstimate == ActivityEstimate.walkingLikely);
+    if (prevWasMoving && effectiveSpeedMps >= 0.6 && effectiveSpeedMps < 1.0 && distFromPrev >= 8.0) {
+      return previousSample.activityEstimate;
+    }
+
+    if (effectiveSpeedMps < 0.95) {
       return ActivityEstimate.stationary;
     }
-    if (effectiveSpeedMps <= 3.4) {
+    if (effectiveSpeedMps <= 3.7) {
       return ActivityEstimate.walkingLikely;
     }
-    if (effectiveSpeedMps >= 3.5) {
-      return ActivityEstimate.vehicleLikely;
-    }
-    return ActivityEstimate.unknown;
+    return ActivityEstimate.vehicleLikely;
   }
 
   /// Menentukan apakah sampel baru layak diunggah ke Firestore (Adaptive Quota Guard).

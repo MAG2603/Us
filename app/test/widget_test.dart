@@ -1332,8 +1332,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.12',
-        buildNumber: 13,
+        versionText: '1.0.13',
+        buildNumber: 14,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );
@@ -1347,19 +1347,19 @@ void main() {
 
       // 7. GitHub Releases OTA JSON Parser (MAG2603/Us)
       final ghParsed = OtaUpdateService.parseGitHubReleaseJson({
-        'tag_name': 'v1.0.12+13',
+        'tag_name': 'v1.0.13+14',
         'published_at': '2026-11-28T14:00:00Z',
         'assets': [
           {
             'name': 'Us-App-Release.apk',
             'browser_download_url':
-                'https://github.com/MAG2603/Us/releases/download/v1.0.12%2B13/Us-App-Release.apk',
+                'https://github.com/MAG2603/Us/releases/download/v1.0.13%2B14/Us-App-Release.apk',
           },
         ],
       });
       expect(ghParsed, isNotNull);
-      expect(ghParsed!.versionText, '1.0.12');
-      expect(ghParsed.buildNumber, 13);
+      expect(ghParsed!.versionText, '1.0.13');
+      expect(ghParsed.buildNumber, 14);
       expect(
         ghParsed.isNewerThan(
           OtaUpdateService.currentBuildNumber,
@@ -1394,10 +1394,10 @@ void main() {
             latestOtaReleaseStreamProvider.overrideWith(
               (ref) => Stream.value(
                 OtaReleaseInfo(
-                  versionText: '1.0.12',
-                  buildNumber: 13,
+                  versionText: '1.0.13',
+                  buildNumber: 14,
                   apkDownloadUrl:
-                      'https://github.com/MAG2603/Us/releases/download/v1.0.12%2B13/Us-App-Release.apk',
+                      'https://github.com/MAG2603/Us/releases/download/v1.0.13%2B14/Us-App-Release.apk',
                   publishedAt: DateTime(2026, 12, 22),
                 ),
               ),
@@ -1408,13 +1408,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Update v1.0.12 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.13 tersedia'), findsOneWidget);
       expect(find.text('Update'), findsOneWidget);
 
       // Masuk ke form Login -> banner tetap tampil tanpa login
       await tester.tap(find.text('Mulai Sekarang'));
       await tester.pumpAndSettle();
-      expect(find.text('Update v1.0.12 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.13 tersedia'), findsOneWidget);
 
       // 2. Sudah versi terbaru -> banner disembunyikan (pakai Key baru agar ProviderScope fresh)
       await tester.pumpWidget(
@@ -1534,6 +1534,60 @@ void main() {
 
       final refreshedA = repo.getCurrentUserSync();
       expect(refreshedA?.activeCoupleId, oldSpaceRes.couple.coupleId);
+    },
+  );
+
+  test(
+    'LocationIntelligence: Klasifikasi stay vs moving dengan displacement fallback & hysteresis lampu merah',
+    () {
+      final t0 = DateTime(2026, 12, 22, 10, 0, 0);
+      final prevStay = LocationSample(
+        uid: 'u1',
+        coupleId: 'c1',
+        latitude: -7.95,
+        longitude: 112.61,
+        horizontalAccuracyMeters: 8.0,
+        activityEstimate: ActivityEstimate.stationary,
+        recordedAt: t0,
+        receivedAt: t0,
+      );
+
+      // 1. Sensor speed null, tapi pindah ~222m dalam 15 detik (~14.8 m/s) -> vehicleLikely!
+      final movingNoSensorSpeed = LocationIntelligence.classifyActivity(
+        latitude: -7.948,
+        longitude: 112.61,
+        horizontalAccuracyMeters: 10.0,
+        speedMetersPerSecond: null,
+        previousSample: prevStay,
+        recordedAt: t0.add(const Duration(seconds: 15)),
+      );
+      expect(movingNoSensorSpeed, ActivityEstimate.vehicleLikely);
+
+      // 2. Drift indoor ~5m dalam 15 detik -> tetap stationary!
+      final indoorDrift = LocationIntelligence.classifyActivity(
+        latitude: -7.950045,
+        longitude: 112.61,
+        horizontalAccuracyMeters: 12.0,
+        speedMetersPerSecond: null,
+        previousSample: prevStay,
+        recordedAt: t0.add(const Duration(seconds: 15)),
+      );
+      expect(indoorDrift, ActivityEstimate.stationary);
+
+      // 3. Hysteresis: sedang naik motor lalu melambat sebentar (0.75 m/s, geser 12m) -> tetap vehicleLikely
+      final prevVehicle = prevStay.copyWith(
+        activityEstimate: ActivityEstimate.vehicleLikely,
+        speedMetersPerSecond: 10.0,
+      );
+      final briefSlowdown = LocationIntelligence.classifyActivity(
+        latitude: -7.94989,
+        longitude: 112.61,
+        horizontalAccuracyMeters: 8.0,
+        speedMetersPerSecond: 0.75,
+        previousSample: prevVehicle,
+        recordedAt: t0.add(const Duration(seconds: 15)),
+      );
+      expect(briefSlowdown, ActivityEstimate.vehicleLikely);
     },
   );
 }

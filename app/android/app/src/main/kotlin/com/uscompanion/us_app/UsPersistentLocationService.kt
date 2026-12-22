@@ -90,6 +90,34 @@ class UsPersistentLocationService : Service() {
         const val KEY_ACTIVE_STAY_ARRIVED_MS = "active_stay_arrived_ms"
         const val KEY_ACTIVE_STAY_UPDATED_MS = "active_stay_updated_ms"
         const val KEY_OFFLINE_STAY_QUEUE_JSON = "offline_stay_queue_json"
+        const val KEY_LAST_REAL_FIX_LAT_BITS = "last_real_fix_lat_bits"
+        const val KEY_LAST_REAL_FIX_LNG_BITS = "last_real_fix_lng_bits"
+        const val KEY_LAST_REAL_FIX_MS = "last_real_fix_ms"
+        const val KEY_LAST_LAT_BITS = "last_lat_bits"
+        const val KEY_LAST_LNG_BITS = "last_lng_bits"
+        const val KEY_ACTIVE_STAY_LAT_BITS = "active_stay_lat_bits"
+        const val KEY_ACTIVE_STAY_LNG_BITS = "active_stay_lng_bits"
+        const val KEY_MOTION_STATE = "motion_state"
+        const val KEY_MOVING_STREAK = "moving_streak"
+        const val KEY_STATIONARY_STREAK = "stationary_streak"
+        private const val FUSED_REREGISTER_STALE_MS = 6 * 60 * 1000L
+        private const val WAKE_LOCK_BURST_MS = 25_000L
+        private const val WIFI_LOCK_BURST_MS = 12_000L
+
+        private fun putDoublePref(editor: android.content.SharedPreferences.Editor, bitsKey: String, legacyFloatKey: String, value: Double) {
+            editor.putLong(bitsKey, value.toRawBits())
+            editor.putFloat(legacyFloatKey, value.toFloat())
+        }
+
+        private fun getDoublePref(prefs: android.content.SharedPreferences, bitsKey: String, legacyFloatKey: String): Double? {
+            if (prefs.contains(bitsKey)) {
+                return Double.fromBits(prefs.getLong(bitsKey, 0L))
+            }
+            if (prefs.contains(legacyFloatKey)) {
+                return prefs.getFloat(legacyFloatKey, 0f).toDouble()
+            }
+            return null
+        }
 
         fun hasLocationPermission(context: Context): Boolean {
             val fine = ContextCompat.checkSelfPermission(
@@ -203,6 +231,9 @@ class UsPersistentLocationService : Service() {
             mainHandler.post {
                 if (isConfiguredAndEnabled(this@UsPersistentLocationService)) {
                     Log.i(TAG, "Koneksi internet kembali aktif! Menyinkronkan kotak hitam offline & lokasi terbaru...")
+                    acquireLocks()
+                    ensurePingListener()
+                    ensureFusedLocationUpdates(forceReRegister = isRealFixStale())
                     flushOfflineStayHistoryQueue()
                     syncCurrentLocationAndTelemetry(forcePublish = true)
                 }
@@ -224,9 +255,18 @@ class UsPersistentLocationService : Service() {
                 return
             }
             scheduleWatchdogAlarm(this@UsPersistentLocationService, WATCHDOG_INTERVAL_MS)
+            // Pulihkan otomatis listener ping & callback GPS bila sempat terputus saat Doze panjang
+            ensurePingListener()
+            ensureFusedLocationUpdates(forceReRegister = isRealFixStale())
             syncCurrentLocationAndTelemetry(forcePublish = false)
             mainHandler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
         }
+    }
+
+    private fun isRealFixStale(): Boolean {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastRealMs = prefs.getLong(KEY_LAST_REAL_FIX_MS, 0L)
+        return lastRealMs <= 0L || (System.currentTimeMillis() - lastRealMs) >= FUSED_REREGISTER_STALE_MS
     }
 
     override fun onCreate() {
@@ -339,7 +379,7 @@ class UsPersistentLocationService : Service() {
     }
 
     @SuppressLint("WakelockTimeout")
-    private fun acquireLocks(@Suppress("UNUSED_PARAMETER") durationMs: Long = 0L) {
+    private fun acquireLocks(durationMs: Long = WAKE_LOCK_BURST_MS) {
         try {
             if (wakeLock == null) {
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -347,11 +387,12 @@ class UsPersistentLocationService : Service() {
                     setReferenceCounted(false)
                 }
             }
-            if (wakeLock?.isHeld == false) {
-                wakeLock?.acquire()
-            }
+            // Gunakan timed WakeLock agar tidak di-kill agresif oleh OEM (MIUI/ColorOS/Funtouch/OneUI)
+            wakeLock?.acquire(durationMs.coerceIn(5_000L, 60_000L))
         } catch (_: Exception) {}
+    }
 
+    private fun acquireWifiLockBriefly() {
         try {
             if (wifiLock == null) {
                 val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -367,11 +408,22 @@ class UsPersistentLocationService : Service() {
             }
             if (wifiLock?.isHeld == false) {
                 wifiLock?.acquire()
+                mainHandler.removeCallbacks(releaseWifiLockRunnable)
+                mainHandler.postDelayed(releaseWifiLockRunnable, WIFI_LOCK_BURST_MS)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private val releaseWifiLockRunnable = Runnable {
+        try {
+            if (wifiLock?.isHeld == true) {
+                wifiLock?.release()
             }
         } catch (_: Exception) {}
     }
 
     private fun releaseLocks() {
+        mainHandler.removeCallbacks(releaseWifiLockRunnable)
         try {
             if (wakeLock?.isHeld == true) {
                 wakeLock?.release()
@@ -385,21 +437,30 @@ class UsPersistentLocationService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun ensureFusedLocationUpdates(@Suppress("UNUSED_PARAMETER") wantHighPrecision: Boolean = true) {
-        if (!hasLocationPermission(this) || isLocationCallbackRegistered) return
+    private fun ensureFusedLocationUpdates(
+        @Suppress("UNUSED_PARAMETER") wantHighPrecision: Boolean = true,
+        forceReRegister: Boolean = false
+    ) {
+        if (!hasLocationPermission(this)) return
+        if (isLocationCallbackRegistered && !forceReRegister) return
+        if (forceReRegister && isLocationCallbackRegistered) {
+            stopFusedLocationUpdates()
+        }
         try {
-            // Gunakan PRIORITY_HIGH_ACCURACY dengan minUpdateDistanceMeters = 8f:
-            // Google Play Services otomatis mengandalkan sensor gerak perangkat saat diam (hemat baterai)
-            // dan seketika mengalirkan titik koordinat real-time setiap 5-10 detik begitu HP bergerak >= 8m
-            // meskipun layar HP terkunci di saku/tas seharian tanpa pernah dibuka.
+            // minUpdateDistanceMeters = 6f + setMaxUpdateDelayMillis(20_000L):
+            // menjaga Play Services tetap mengirimkan update segar saat bergerak maupun bangun dari Doze.
             val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10_000L)
                 .setMinUpdateIntervalMillis(5_000L)
-                .setMinUpdateDistanceMeters(8f)
+                .setMinUpdateDistanceMeters(6f)
+                .setMaxUpdateDelayMillis(20_000L)
                 .setWaitForAccurateLocation(false)
                 .build()
             fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
             isLocationCallbackRegistered = true
             isHighPrecisionGear = true
+            if (forceReRegister) {
+                Log.i(TAG, "Callback FusedLocation didaftarkan ulang setelah lama idle.")
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Gagal mendaftarkan requestLocationUpdates: ${e.message}")
         }
@@ -458,17 +519,40 @@ class UsPersistentLocationService : Service() {
     @SuppressLint("MissingPermission")
     private fun syncCurrentLocationAndTelemetry(forcePublish: Boolean) {
         if (!hasLocationPermission(this) || !isConfiguredAndEnabled(this)) return
-        acquireLocks()
+        acquireLocks(WAKE_LOCK_BURST_MS)
 
         try {
-            val cts = CancellationTokenSource()
-            // Timeout 5 detik agar tidak menggantung bila sinyal GPS di dalam kamar tertutup
-            mainHandler.postDelayed({ cts.cancel() }, 5_000L)
+            val highCts = CancellationTokenSource()
+            // Beri waktu 12 detik agar cold-start GPS setelah Doze sempat mengunci satelit
+            mainHandler.postDelayed({ highCts.cancel() }, 12_000L)
 
-            fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+            fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, highCts.token)
                 .addOnSuccessListener { loc ->
                     if (loc != null) {
-                        handleNewLocation(loc, forcePublish = forcePublish)
+                        handleNewLocation(loc, forcePublish = forcePublish, isSyntheticCache = false)
+                    } else {
+                        tryBalancedLocationFallback(forcePublish)
+                    }
+                }
+                .addOnFailureListener {
+                    tryBalancedLocationFallback(forcePublish)
+                }
+        } catch (_: Exception) {
+            tryBalancedLocationFallback(forcePublish)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun tryBalancedLocationFallback(forcePublish: Boolean) {
+        if (!hasLocationPermission(this)) return
+        try {
+            val balCts = CancellationTokenSource()
+            // Fallback cepat Wi-Fi/Cell tower (andal di dalam gedung/kamar tertutup)
+            mainHandler.postDelayed({ balCts.cancel() }, 5_000L)
+            fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, balCts.token)
+                .addOnSuccessListener { loc ->
+                    if (loc != null) {
+                        handleNewLocation(loc, forcePublish = forcePublish, isSyntheticCache = false)
                     } else {
                         fallbackToLastKnownLocation(forcePublish)
                     }
@@ -488,7 +572,7 @@ class UsPersistentLocationService : Service() {
             fusedClient.lastLocation
                 .addOnSuccessListener { loc ->
                     if (loc != null) {
-                        handleNewLocation(loc, forcePublish = forcePublish)
+                        handleNewLocation(loc, forcePublish = forcePublish, isSyntheticCache = false)
                     } else {
                         publishFromLocationManagerOrCache(forcePublish)
                     }
@@ -513,30 +597,34 @@ class UsPersistentLocationService : Service() {
                 else -> netLoc
             }
             if (bestLoc != null) {
-                handleNewLocation(bestLoc, forcePublish = forcePublish)
+                val isVeryOld = (System.currentTimeMillis() - bestLoc.time) > 10 * 60 * 1000L
+                handleNewLocation(bestLoc, forcePublish = forcePublish, isSyntheticCache = isVeryOld)
                 return
             }
         } catch (_: Exception) {}
 
-        // Fallback terakhir: gunakan koordinat terakhir yang tersimpan di SharedPreferences (heartbeat stasioner semalaman)
+        // Fallback terakhir: heartbeat telemetri (baterai/jaringan) tanpa memalsukan pergerakan atau jam fix GPS
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.contains(KEY_LAST_LAT) && prefs.contains(KEY_LAST_LNG)) {
-            val lat = prefs.getFloat(KEY_LAST_LAT, 0f).toDouble()
-            val lng = prefs.getFloat(KEY_LAST_LNG, 0f).toDouble()
-            val acc = prefs.getFloat(KEY_LAST_ACC, 15f).toDouble()
-            if (lat != 0.0 || lng != 0.0) {
-                val synthetic = Location("cached").apply {
-                    latitude = lat
-                    longitude = lng
-                    accuracy = acc.toFloat()
-                    time = System.currentTimeMillis()
-                }
-                handleNewLocation(synthetic, forcePublish = forcePublish)
+        val lat = getDoublePref(prefs, KEY_LAST_LAT_BITS, KEY_LAST_LAT)
+        val lng = getDoublePref(prefs, KEY_LAST_LNG_BITS, KEY_LAST_LNG)
+        val acc = prefs.getFloat(KEY_LAST_ACC, 15f).toDouble()
+        val lastFixMs = prefs.getLong(KEY_LAST_REAL_FIX_MS, 0L)
+        if (lat != null && lng != null && (lat != 0.0 || lng != 0.0)) {
+            val synthetic = Location("cached").apply {
+                latitude = lat
+                longitude = lng
+                accuracy = acc.toFloat()
+                time = if (lastFixMs > 0L) lastFixMs else System.currentTimeMillis()
             }
+            handleNewLocation(synthetic, forcePublish = forcePublish, isSyntheticCache = true)
         }
     }
 
-    private fun handleNewLocation(location: Location, forcePublish: Boolean) {
+    private fun handleNewLocation(
+        location: Location,
+        forcePublish: Boolean,
+        isSyntheticCache: Boolean = false
+    ) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val uid = prefs.getString(KEY_UID, null) ?: return
         val coupleId = prefs.getString(KEY_COUPLE_ID, null) ?: ""
@@ -560,17 +648,19 @@ class UsPersistentLocationService : Service() {
         val placesJson = prefs.getString(KEY_PLACES_JSON, "[]") ?: "[]"
         val matchedPlace = findMatchingPlaceName(lat, lng, placesJson)
 
-        val speedMps = if (location.hasSpeed() && location.speed >= 0f) location.speed.toDouble() else 0.0
-        val isPlaceStationary = (matchedPlace != null || networkInfo.networkType == "Wi-Fi") && speedMps < 4.2
-        val activityEstimate = when {
-            isPlaceStationary -> if (matchedPlace?.lowercase()?.contains("rumah") == true) "at_home" else "stationary"
-            speedMps >= 4.2 -> "vehicle_likely"
-            speedMps >= 0.8 -> "walking_likely"
-            else -> "stationary"
+        val nowMs = System.currentTimeMillis()
+        val fixTimeMs = if (location.time > 0L && kotlin.math.abs(nowMs - location.time) < 24 * 60 * 60 * 1000L) {
+            location.time
+        } else {
+            nowMs
         }
 
-        val lastLat = if (prefs.contains(KEY_LAST_LAT)) prefs.getFloat(KEY_LAST_LAT, 0f).toDouble() else null
-        val lastLng = if (prefs.contains(KEY_LAST_LNG)) prefs.getFloat(KEY_LAST_LNG, 0f).toDouble() else null
+        val lastLat = getDoublePref(prefs, KEY_LAST_LAT_BITS, KEY_LAST_LAT)
+        val lastLng = getDoublePref(prefs, KEY_LAST_LNG_BITS, KEY_LAST_LNG)
+        val prevFixLat = getDoublePref(prefs, KEY_LAST_REAL_FIX_LAT_BITS, KEY_LAST_LAT)
+        val prevFixLng = getDoublePref(prefs, KEY_LAST_REAL_FIX_LNG_BITS, KEY_LAST_LNG)
+        val prevFixMs = prefs.getLong(KEY_LAST_REAL_FIX_MS, 0L)
+
         val lastPlace = prefs.getString(KEY_LAST_PLACE, null)
         val lastBattery = prefs.getInt(KEY_LAST_BATTERY, -1)
         val lastCharging = prefs.getBoolean(KEY_LAST_CHARGING, false)
@@ -578,7 +668,78 @@ class UsPersistentLocationService : Service() {
         val lastWifi = prefs.getString(KEY_LAST_WIFI, null)
         val lastPublishedMs = prefs.getLong(KEY_LAST_PUBLISHED_MS, 0L)
 
-        val nowMs = System.currentTimeMillis()
+        val distFromPrevFix = if (prevFixLat != null && prevFixLng != null) {
+            distanceInMeters(prevFixLat, prevFixLng, lat, lng)
+        } else {
+            0.0
+        }
+        val elapsedFromPrevFixSec = if (prevFixMs > 0L) ((fixTimeMs - prevFixMs) / 1000.0) else 0.0
+
+        // 1. Kecepatan efektif cerdas: gabungkan sensor hardware GPS & kecepatan perpindahan (displacement)
+        val rawHasValidHwSpeed = location.hasSpeed() && location.speed >= 0f &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= 2.5f)
+        val hwSpeedMps = if (rawHasValidHwSpeed) location.speed.toDouble() else -1.0
+
+        var displacementSpeedMps = 0.0
+        if (!isSyntheticCache && elapsedFromPrevFixSec in 3.0..300.0) {
+            val noiseFloorMeters = kotlin.math.max(18.0, acc * 1.25)
+            if (distFromPrevFix >= noiseFloorMeters) {
+                val rawSpd = distFromPrevFix / elapsedFromPrevFixSec
+                if (rawSpd <= 55.0) { // Abaikan glitch teleportasi > 198 km/jam
+                    displacementSpeedMps = rawSpd
+                }
+            }
+        }
+
+        val effectiveSpeedMps = if (isSyntheticCache) {
+            0.0
+        } else if (hwSpeedMps >= 0.0) {
+            kotlin.math.max(hwSpeedMps, if (displacementSpeedMps >= 1.5 && hwSpeedMps < 0.8) displacementSpeedMps else 0.0)
+        } else {
+            displacementSpeedMps
+        }
+
+        // 2. Hysteresis 2-status (stay vs moving) agar tidak mudah loncat di lampu merah / drift dalam ruangan
+        val prevMotionState = prefs.getString(KEY_MOTION_STATE, "stationary") ?: "stationary"
+        var movingStreak = prefs.getInt(KEY_MOVING_STREAK, 0)
+        var stationaryStreak = prefs.getInt(KEY_STATIONARY_STREAK, 0)
+        var isMovingState = prevMotionState == "moving"
+
+        if (!isSyntheticCache) {
+            val inSavedPlace = matchedPlace != null
+            val onWifi = networkInfo.networkType == "Wi-Fi"
+            val clearVehicle = effectiveSpeedMps >= 3.8 && acc <= 40.0
+            val clearMovementSample = (!inSavedPlace && !onWifi && effectiveSpeedMps >= 1.1 && acc <= 35.0) ||
+                    (!inSavedPlace && distFromPrevFix >= kotlin.math.max(40.0, acc * 1.6) && elapsedFromPrevFixSec in 3.0..180.0)
+            val clearStationarySample = (inSavedPlace && effectiveSpeedMps < 4.0) ||
+                    (onWifi && effectiveSpeedMps < 4.2 && distFromPrevFix < 35.0) ||
+                    (effectiveSpeedMps < 0.85 && distFromPrevFix < 18.0)
+
+            if (clearVehicle || clearMovementSample) {
+                movingStreak += 1
+                stationaryStreak = 0
+                if (clearVehicle || movingStreak >= 2 || (lastPlace != null && matchedPlace == null)) {
+                    isMovingState = true
+                }
+            } else if (clearStationarySample) {
+                stationaryStreak += 1
+                movingStreak = 0
+                if (inSavedPlace || stationaryStreak >= 2) {
+                    isMovingState = false
+                }
+            }
+        }
+
+        val activityEstimate = when {
+            isSyntheticCache -> if (matchedPlace?.lowercase()?.contains("rumah") == true) "at_home" else "stationary"
+            matchedPlace != null && !isMovingState -> if (matchedPlace.lowercase().contains("rumah")) "at_home" else "stationary"
+            effectiveSpeedMps >= 3.8 && isMovingState -> "vehicle_likely"
+            isMovingState && effectiveSpeedMps >= 0.9 -> "walking_likely"
+            isMovingState -> "walking_likely"
+            matchedPlace?.lowercase()?.contains("rumah") == true -> "at_home"
+            else -> "stationary"
+        }
+
         val elapsedMs = nowMs - lastPublishedMs
         val distMeters = if (lastLat != null && lastLng != null) {
             distanceInMeters(lastLat, lastLng, lat, lng)
@@ -586,31 +747,40 @@ class UsPersistentLocationService : Service() {
             Double.MAX_VALUE
         }
 
-        val hasMoved = distMeters >= 12.0
+        val hasMoved = !isSyntheticCache && distMeters >= 10.0
         val hasPlaceChanged = matchedPlace != lastPlace
+        val hasMotionChanged = (!isSyntheticCache) && ((if (isMovingState) "moving" else "stationary") != prevMotionState)
         val hasTelemetryChanged = batteryInfo.level != lastBattery ||
                 batteryInfo.isCharging != lastCharging ||
                 networkInfo.networkType != lastNetwork ||
                 networkInfo.wifiName != lastWifi
         val isHeartbeatDue = elapsedMs >= HEARTBEAT_INTERVAL_MS
 
-        // Otomatis naikkan ke Gear 1 (High Precision) saat bergerak, atau turunkan ke Gear 2 (Balanced Standby) saat diam >= 3 menit
-        if (hasMoved || hasPlaceChanged || speedMps >= 0.8) {
+        if (hasMoved || hasPlaceChanged || isMovingState) {
             lastMovementOrPingMs = nowMs
-            ensureFusedLocationUpdates(wantHighPrecision = true)
-        } else if ((nowMs - lastMovementOrPingMs) >= 3 * 60 * 1000L) {
-            ensureFusedLocationUpdates(wantHighPrecision = false)
         }
 
-        if (!forcePublish && !hasMoved && !hasPlaceChanged && !hasTelemetryChanged && !isHeartbeatDue) {
+        // Tetap simpan update hysteresis & fix nyata walaupun tidak memenuhi ambang unggah
+        if (!isSyntheticCache) {
+            val fixEdit = prefs.edit()
+                .putString(KEY_MOTION_STATE, if (isMovingState) "moving" else "stationary")
+                .putInt(KEY_MOVING_STREAK, movingStreak)
+                .putInt(KEY_STATIONARY_STREAK, stationaryStreak)
+            putDoublePref(fixEdit, KEY_LAST_REAL_FIX_LAT_BITS, KEY_LAST_LAT, lat)
+            putDoublePref(fixEdit, KEY_LAST_REAL_FIX_LNG_BITS, KEY_LAST_LNG, lng)
+            fixEdit.putLong(KEY_LAST_REAL_FIX_MS, fixTimeMs)
+            fixEdit.apply()
+        }
+
+        if (!forcePublish && !hasMoved && !hasPlaceChanged && !hasMotionChanged && !hasTelemetryChanged && !isHeartbeatDue) {
             return
         }
 
-        // Simpan ke cache native segera
-        prefs.edit()
-            .putFloat(KEY_LAST_LAT, lat.toFloat())
-            .putFloat(KEY_LAST_LNG, lng.toFloat())
-            .putFloat(KEY_LAST_ACC, acc.toFloat())
+        // Simpan ke cache native dengan presisi Double penuh
+        val edit = prefs.edit()
+        putDoublePref(edit, KEY_LAST_LAT_BITS, KEY_LAST_LAT, lat)
+        putDoublePref(edit, KEY_LAST_LNG_BITS, KEY_LAST_LNG, lng)
+        edit.putFloat(KEY_LAST_ACC, acc.toFloat())
             .putString(KEY_LAST_PLACE, matchedPlace)
             .putInt(KEY_LAST_BATTERY, batteryInfo.level ?: -1)
             .putBoolean(KEY_LAST_CHARGING, batteryInfo.isCharging)
@@ -625,9 +795,9 @@ class UsPersistentLocationService : Service() {
             "latitude" to lat,
             "longitude" to lng,
             "horizontalAccuracyMeters" to acc,
-            "speedMetersPerSecond" to (if (location.hasSpeed() && location.speed >= 0f) location.speed.toDouble() else null),
-            "headingDegrees" to (if (location.hasBearing() && location.bearing in 0f..360f) location.bearing.toDouble() else null),
-            "altitudeMeters" to (if (location.hasAltitude() && location.altitude != 0.0) location.altitude else null),
+            "speedMetersPerSecond" to (if (!isSyntheticCache && effectiveSpeedMps > 0.0) effectiveSpeedMps else if (rawHasValidHwSpeed) hwSpeedMps else null),
+            "headingDegrees" to (if (!isSyntheticCache && location.hasBearing() && location.bearing in 0f..360f) location.bearing.toDouble() else null),
+            "altitudeMeters" to (if (!isSyntheticCache && location.hasAltitude() && location.altitude != 0.0) location.altitude else null),
             "activityEstimate" to activityEstimate,
             "isPrecisionReduced" to (acc > 30.0),
             "isMocked" to (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock else @Suppress("DEPRECATION") location.isFromMockProvider),
@@ -636,10 +806,11 @@ class UsPersistentLocationService : Service() {
             "networkType" to networkInfo.networkType,
             "wifiName" to networkInfo.wifiName,
             "currentPlaceName" to matchedPlace,
-            "recordedAt" to Timestamp(Date(nowMs)),
+            "recordedAt" to Timestamp(Date(if (isSyntheticCache) fixTimeMs else nowMs)),
             "receivedAt" to FieldValue.serverTimestamp()
         )
 
+        acquireWifiLockBriefly()
         try {
             FirebaseFirestore.getInstance()
                 .collection("users")
@@ -654,10 +825,10 @@ class UsPersistentLocationService : Service() {
             Log.w(TAG, "Exception unggah lokasi latar belakang: ${e.message}")
         }
 
-        // Bila aplikasi utama (FlutterEngine) sedang tidak aktif/ditutup, catat juga riwayat singgah
-        // secara otonom dari layanan native (dengan Kotak Hitam Offline) agar riwayat 24 jam pasangan
-        // tetap terekam lengkap sesuai jam kejadian aslinya walaupun saat itu sedang offline!
-        if (!MainActivity.isFlutterEngineActive && coupleId.isNotBlank() && acc <= 100.0 && speedMps <= 2.0) {
+        // Hanya catat riwayat singgah bila benar-benar DIAM (bukan sedang melaju & bukan koordinat cache lama)
+        val isConfidentlyStationary = !isSyntheticCache && !isMovingState &&
+                (matchedPlace != null || stationaryStreak >= 2 || distFromPrevFix <= 20.0)
+        if (!MainActivity.isFlutterEngineActive && coupleId.isNotBlank() && acc <= 100.0 && isConfidentlyStationary) {
             recordOfflineOrOnlineStayHistory(
                 uid = uid,
                 coupleId = coupleId,
@@ -705,8 +876,8 @@ class UsPersistentLocationService : Service() {
         try {
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val activeId = prefs.getString(KEY_ACTIVE_STAY_ID, null)
-            val activeLat = prefs.getFloat(KEY_ACTIVE_STAY_LAT, 0f).toDouble()
-            val activeLng = prefs.getFloat(KEY_ACTIVE_STAY_LNG, 0f).toDouble()
+            val activeLat = getDoublePref(prefs, KEY_ACTIVE_STAY_LAT_BITS, KEY_ACTIVE_STAY_LAT) ?: 0.0
+            val activeLng = getDoublePref(prefs, KEY_ACTIVE_STAY_LNG_BITS, KEY_ACTIVE_STAY_LNG) ?: 0.0
             val activePlace = prefs.getString(KEY_ACTIVE_STAY_PLACE, null)
             val activeArrivedMs = prefs.getLong(KEY_ACTIVE_STAY_ARRIVED_MS, 0L)
             val activeUpdatedMs = prefs.getLong(KEY_ACTIVE_STAY_UPDATED_MS, 0L)
@@ -752,11 +923,11 @@ class UsPersistentLocationService : Service() {
             // Buka sesi singgah baru dengan jam tiba (arrivedAt) sesuai waktu kejadian asli
             val newStayId = java.util.UUID.randomUUID().toString()
             val placeName = matchedPlace ?: "Lokasi Terpantau"
-            prefs.edit()
+            val stayEdit = prefs.edit()
                 .putString(KEY_ACTIVE_STAY_ID, newStayId)
-                .putFloat(KEY_ACTIVE_STAY_LAT, lat.toFloat())
-                .putFloat(KEY_ACTIVE_STAY_LNG, lng.toFloat())
-                .putString(KEY_ACTIVE_STAY_PLACE, placeName)
+            putDoublePref(stayEdit, KEY_ACTIVE_STAY_LAT_BITS, KEY_ACTIVE_STAY_LAT, lat)
+            putDoublePref(stayEdit, KEY_ACTIVE_STAY_LNG_BITS, KEY_ACTIVE_STAY_LNG, lng)
+            stayEdit.putString(KEY_ACTIVE_STAY_PLACE, placeName)
                 .putLong(KEY_ACTIVE_STAY_ARRIVED_MS, nowMs)
                 .putLong(KEY_ACTIVE_STAY_UPDATED_MS, nowMs)
                 .apply()

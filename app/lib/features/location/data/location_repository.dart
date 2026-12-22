@@ -1123,6 +1123,7 @@ class LocationRepository {
       speedMetersPerSecond: position.speed,
       previousSample: _lastPublishedSample,
       settings: settings,
+      recordedAt: recordedAt,
     );
 
     final battery = await _getBatteryStatus();
@@ -1154,10 +1155,33 @@ class LocationRepository {
       places: _cachedPlaces,
     );
 
+    // Jika sensor speed hilang/0 namun koordinat nyata berpindah signifikan, hitung kecepatan efektif
+    double? effectiveSpeedMps = position.speed >= 0 ? position.speed : null;
+    final prevSample = _lastPublishedSample;
+    if (prevSample != null && (effectiveSpeedMps == null || effectiveSpeedMps < 0.8)) {
+      final elapsedSec = recordedAt.difference(prevSample.recordedAt).inSeconds.abs();
+      if (elapsedSec >= 3 && elapsedSec <= 300) {
+        final dist = LocationIntelligence.distanceInMeters(
+          prevSample.latitude,
+          prevSample.longitude,
+          position.latitude,
+          position.longitude,
+        );
+        final noiseFloor = position.accuracy * 1.25;
+        if (dist >= 18.0 && dist >= noiseFloor) {
+          final derived = dist / elapsedSec;
+          if (derived <= 55.0) {
+            effectiveSpeedMps = derived;
+          }
+        }
+      }
+    }
+
     // Jika pengguna berada di dalam tempat tersimpan (Kost, Rumah, Kampus) atau terhubung Wi-Fi
     // dan tidak sedang melaju di kendaraan (kecepatan < 4.2 m/s / 15 km/jam), maka pengguna diam di tempat.
     final bool isPlaceStationary =
-        (matchingPlace != null || networkType == 'Wi-Fi') && (position.speed < 4.2);
+        (matchingPlace != null || networkType == 'Wi-Fi') &&
+            ((effectiveSpeedMps ?? 0.0) < 4.2);
     final effectiveActivity = isPlaceStationary
         ? (matchingPlace?.toLowerCase().contains('rumah') == true
             ? ActivityEstimate.atHome
@@ -1170,7 +1194,7 @@ class LocationRepository {
       latitude: position.latitude,
       longitude: position.longitude,
       horizontalAccuracyMeters: position.accuracy,
-      speedMetersPerSecond: position.speed >= 0 ? position.speed : null,
+      speedMetersPerSecond: effectiveSpeedMps,
       headingDegrees: position.heading >= 0 ? position.heading : null,
       altitudeMeters: position.altitude != 0 ? position.altitude : null,
       activityEstimate: effectiveActivity,
@@ -1677,8 +1701,7 @@ class LocationRepository {
       places: places,
     );
 
-    final speed = sample.speedMetersPerSecond ?? 0.0;
-    final isInTransit = speed > 2.0;
+    final isInTransit = sample.isMoving || (sample.speedMetersPerSecond ?? 0.0) > 1.8;
 
     DateTime arrivalTime = sample.recordedAt;
     DateTime departureTime = now;
