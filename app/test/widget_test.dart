@@ -18,6 +18,7 @@ import 'package:us_app/features/home/presentation/home_dashboard_screen.dart';
 import 'package:us_app/features/location/data/location_repository.dart';
 import 'package:us_app/features/location/domain/location_models.dart';
 import 'package:us_app/features/moments/data/moments_repository.dart';
+import 'package:us_app/features/savings/data/savings_repository.dart';
 import 'package:us_app/features/savings/domain/savings_transaction_model.dart';
 
 void main() {
@@ -1331,8 +1332,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.11',
-        buildNumber: 12,
+        versionText: '1.0.12',
+        buildNumber: 13,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );
@@ -1346,19 +1347,19 @@ void main() {
 
       // 7. GitHub Releases OTA JSON Parser (MAG2603/Us)
       final ghParsed = OtaUpdateService.parseGitHubReleaseJson({
-        'tag_name': 'v1.0.11+12',
+        'tag_name': 'v1.0.12+13',
         'published_at': '2026-11-28T14:00:00Z',
         'assets': [
           {
             'name': 'Us-App-Release.apk',
             'browser_download_url':
-                'https://github.com/MAG2603/Us/releases/download/v1.0.11%2B12/Us-App-Release.apk',
+                'https://github.com/MAG2603/Us/releases/download/v1.0.12%2B13/Us-App-Release.apk',
           },
         ],
       });
       expect(ghParsed, isNotNull);
-      expect(ghParsed!.versionText, '1.0.11');
-      expect(ghParsed.buildNumber, 12);
+      expect(ghParsed!.versionText, '1.0.12');
+      expect(ghParsed.buildNumber, 13);
       expect(
         ghParsed.isNewerThan(
           OtaUpdateService.currentBuildNumber,
@@ -1393,10 +1394,10 @@ void main() {
             latestOtaReleaseStreamProvider.overrideWith(
               (ref) => Stream.value(
                 OtaReleaseInfo(
-                  versionText: '1.0.11',
-                  buildNumber: 12,
+                  versionText: '1.0.12',
+                  buildNumber: 13,
                   apkDownloadUrl:
-                      'https://github.com/MAG2603/Us/releases/download/v1.0.11%2B12/Us-App-Release.apk',
+                      'https://github.com/MAG2603/Us/releases/download/v1.0.12%2B13/Us-App-Release.apk',
                   publishedAt: DateTime(2026, 12, 22),
                 ),
               ),
@@ -1407,13 +1408,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Update v1.0.11 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.12 tersedia'), findsOneWidget);
       expect(find.text('Update'), findsOneWidget);
 
       // Masuk ke form Login -> banner tetap tampil tanpa login
       await tester.tap(find.text('Mulai Sekarang'));
       await tester.pumpAndSettle();
-      expect(find.text('Update v1.0.11 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.12 tersedia'), findsOneWidget);
 
       // 2. Sudah versi terbaru -> banner disembunyikan (pakai Key baru agar ProviderScope fresh)
       await tester.pumpWidget(
@@ -1445,6 +1446,94 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('tersedia'), findsNothing);
+    },
+  );
+
+  test(
+    'RestoreCoupleSpace: Menemukan ruang lama yang terputus dengan data tertinggi dan memulihkannya',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final repo = AuthAndCoupleRepository(
+        isFirebaseAvailable: false,
+        prefs: prefs,
+      );
+
+      final userA = await repo.signUp(
+        email: 'affan@us.couple',
+        password: 'password123',
+        displayName: 'Affan',
+      );
+      final userB = await repo.signUp(
+        email: 'desy@us.couple',
+        password: 'password123',
+        displayName: 'Desy',
+      );
+
+      // 1. Buat ruang lama dengan tanggal jadian & saldo tabungan
+      final savingsRepo = SavingsRepository(
+        isFirebaseAvailable: false,
+        prefs: prefs,
+        authCoupleRepo: repo,
+      );
+      final oldSpaceRes = await repo.createCoupleSpaceAndInvite(
+        creator: userA,
+        relationshipStartDateIso: '2024-05-12',
+      );
+      await repo.joinCoupleWithInviteCode(
+        joiner: userB,
+        rawInviteCode: oldSpaceRes.invitation.rawCodeForCreatorOnly!,
+      );
+      await savingsRepo.recordTransaction(
+        coupleId: oldSpaceRes.couple.coupleId,
+        actor: userA,
+        type: SavingsTransactionType.deposit,
+        amountIdr: 500000,
+        note: 'Tabungan lama',
+        idempotencyKey: 'tx_restore_test_1',
+      );
+
+      // 2. Simulasikan Putuskan Pasangan lalu buat ruang baru yang kosong
+      await repo.disconnectCoupleSpace(
+        currentUser: userA,
+        coupleId: oldSpaceRes.couple.coupleId,
+      );
+      final newSpaceRes = await repo.createCoupleSpaceAndInvite(creator: userA);
+      final userBAfter = await repo.signIn(
+        email: 'desy@us.couple',
+        password: 'password123',
+      );
+      await repo.joinCoupleWithInviteCode(
+        joiner: userBAfter,
+        rawInviteCode: newSpaceRes.invitation.rawCodeForCreatorOnly!,
+      );
+
+      // 3. findRestorableCoupleSpaces harus mengembalikan ruang lama dengan saldo & tanggal
+      final userAAfter = await repo.signIn(
+        email: 'affan@us.couple',
+        password: 'password123',
+      );
+      final restorable = await repo.findRestorableCoupleSpaces(userAAfter);
+      expect(restorable, isNotEmpty);
+      expect(restorable.first.coupleId, oldSpaceRes.couple.coupleId);
+      expect(restorable.first.savingsBalanceIdr, 500000);
+      expect(restorable.first.relationshipStartDate, '2024-05-12');
+
+      // 4. Pulihkan ruang lama -> ruang lama aktif lagi & ruang baru menjadi disconnected
+      final restored = await repo.restorePreviousCoupleSpace(
+        currentUser: userAAfter,
+        targetCouple: restorable.first,
+        currentCoupleIdToDisconnect: newSpaceRes.couple.coupleId,
+      );
+      expect(restored.coupleId, oldSpaceRes.couple.coupleId);
+      expect(restored.status, 'active');
+      expect(restored.savingsBalanceIdr, 500000);
+
+      final curNewSpace = repo.getCoupleSpaceSync(newSpaceRes.couple.coupleId);
+      expect(curNewSpace?.status, 'disconnected');
+
+      final refreshedA = repo.getCurrentUserSync();
+      expect(refreshedA?.activeCoupleId, oldSpaceRes.couple.coupleId);
     },
   );
 }

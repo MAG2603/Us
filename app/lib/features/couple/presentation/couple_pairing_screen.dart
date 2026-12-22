@@ -13,6 +13,7 @@ import '../../auth/domain/user_and_couple_models.dart';
 import '../../location/data/location_repository.dart';
 import '../../moments/data/moments_repository.dart';
 import '../../moments/domain/important_date_model.dart';
+import 'restore_couple_banner.dart';
 
 /// Layar Onboarding 2 Langkah sesuai desain Lovable UI v1 dengan ukuran proporsional & tegas:
 /// - Langkah 1 dari 2 (`media_1794074662856_419a814a.jpg`): **`Hubungkan pasangan`**
@@ -398,6 +399,11 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
         // Banner update otomatis (tanpa perlu pairing selesai)
         const OtaUpdateBanner(
           margin: EdgeInsets.only(top: 14),
+        ),
+
+        // Banner pemulihan ruang lama jika pengguna baru saja menekan "Putuskan pasangan"
+        const RestoreCoupleSpaceBanner(
+          margin: EdgeInsets.only(top: 10),
         ),
         const SizedBox(height: 22),
 

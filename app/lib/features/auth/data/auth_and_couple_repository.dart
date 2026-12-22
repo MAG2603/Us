@@ -25,6 +25,9 @@ class AuthAndCoupleRepository {
   final StreamController<CoupleSpace?> _localCoupleController =
       StreamController<CoupleSpace?>.broadcast();
 
+  DateTime? _lastAutoHealAttempt;
+  bool _isHealingCouple = false;
+
   static const _kLocalCurrentUserId = 'us_local_current_uid';
   static const _kLocalUsersMap = 'us_local_users_map';
   static const _kLocalCouplesMap = 'us_local_couples_map';
@@ -95,8 +98,9 @@ class AuthAndCoupleRepository {
               'updatedAt': FieldValue.serverTimestamp(),
             });
           }
-        } else if (cSpace.status == 'pending' && cSpace.memberUids.length <= 1) {
-          // Jika ruang saat ini pending/sendirian, periksa apakah pengguna sudah memiliki ruang pasangan aktif
+        } else if (cSpace.status == 'disconnected' ||
+            (cSpace.status == 'pending' && cSpace.memberUids.length <= 1)) {
+          // Jika ruang saat ini terputus/pending/sendirian, periksa apakah pengguna sudah memiliki ruang pasangan aktif
           await _tryAutoHealCoupleMembership(profile);
         }
       } else {
@@ -112,36 +116,214 @@ class AuthAndCoupleRepository {
 
   Future<bool> _tryAutoHealCoupleMembership(UserProfile profile) async {
     if (!isFirebaseAvailable) return false;
+    final now = DateTime.now();
+    if (_isHealingCouple) return false;
+    if (_lastAutoHealAttempt != null &&
+        now.difference(_lastAutoHealAttempt!).inSeconds < 8) {
+      return false;
+    }
+    _isHealingCouple = true;
+    _lastAutoHealAttempt = now;
     try {
       final snap = await _firestore
           .collection('couples')
           .where('memberUids', arrayContains: profile.uid)
           .where('status', isEqualTo: 'active')
-          .limit(1)
+          .limit(5)
           .get();
 
-      if (snap.docs.isNotEmpty) {
-        final coupleData = snap.docs.first.data();
-        final couple = CoupleSpace.fromMap(coupleData);
+      CoupleSpace? bestActive;
+      for (final doc in snap.docs) {
+        final couple = CoupleSpace.fromMap(doc.data());
         if (couple.isActive && couple.memberUids.length >= 2) {
-          final partnerUid = couple.partnerUidOf(profile.uid);
-          SafeLogger.info(
-            'Auth',
-            'Auto-healed active couple space ${couple.coupleId} for user ${profile.uid}',
-          );
-          await _firestore.collection('users').doc(profile.uid).update({
-            'activeCoupleId': couple.coupleId,
-            if (partnerUid != null && partnerUid.isNotEmpty)
-              'partnerUid': partnerUid,
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-          return true;
+          if (bestActive == null ||
+              couple.savingsBalanceIdr > bestActive.savingsBalanceIdr ||
+              (couple.savingsBalanceIdr == bestActive.savingsBalanceIdr &&
+                  couple.updatedAt.isAfter(bestActive.updatedAt))) {
+            bestActive = couple;
+          }
         }
+      }
+
+      if (bestActive != null && bestActive.coupleId != profile.activeCoupleId) {
+        final partnerUid = bestActive.partnerUidOf(profile.uid);
+        SafeLogger.info(
+          'Auth',
+          'Auto-healed active couple space ${bestActive.coupleId} for user ${profile.uid}',
+        );
+        await _firestore.collection('users').doc(profile.uid).update({
+          'activeCoupleId': bestActive.coupleId,
+          if (partnerUid != null && partnerUid.isNotEmpty)
+            'partnerUid': partnerUid,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        return true;
       }
     } catch (e) {
       SafeLogger.warn('Auth', 'Auto-healing check failed: $e');
+    } finally {
+      _isHealingCouple = false;
     }
     return false;
+  }
+
+  /// Mencari ruang pasangan lama (`disconnected`) yang masih menyimpan data (tabungan, tanggal mulai, dll.)
+  /// milik pengguna saat ini agar dapat dipulihkan dalam satu ketukan.
+  Future<List<CoupleSpace>> findRestorableCoupleSpaces(UserProfile user) async {
+    final List<CoupleSpace> candidates = [];
+
+    if (isFirebaseAvailable) {
+      try {
+        final snap = await _firestore
+            .collection('couples')
+            .where('memberUids', arrayContains: user.uid)
+            .get();
+        for (final doc in snap.docs) {
+          final c = CoupleSpace.fromMap(doc.data());
+          if (c.coupleId != user.activeCoupleId &&
+              c.status == 'disconnected' &&
+              c.memberUids.length >= 2) {
+            candidates.add(c);
+          }
+        }
+      } catch (e) {
+        SafeLogger.warn('Auth', 'Gagal mencari ruang lama: $e');
+      }
+    } else {
+      final couples = _readLocalMap(_kLocalCouplesMap);
+      for (final raw in couples.values) {
+        final c = CoupleSpace.fromMap(Map<String, dynamic>.from(raw as Map));
+        if (c.coupleId != user.activeCoupleId &&
+            c.memberUids.contains(user.uid) &&
+            c.status == 'disconnected' &&
+            c.memberUids.length >= 2) {
+          candidates.add(c);
+        }
+      }
+    }
+
+    int score(CoupleSpace c) {
+      var s = 0;
+      final hasData = c.savingsBalanceIdr > 0 ||
+          (c.relationshipStartDate != null &&
+              c.relationshipStartDate!.isNotEmpty);
+      if (hasData) s += 100;
+      if (user.partnerUid != null &&
+          c.memberUids.contains(user.partnerUid)) {
+        s += 20;
+      }
+      if (c.relationshipStartDate != null &&
+          c.relationshipStartDate!.isNotEmpty) {
+        s += 10;
+      }
+      return s;
+    }
+
+    candidates.sort((a, b) {
+      final byScore = score(b).compareTo(score(a));
+      if (byScore != 0) return byScore;
+      final bySavings = b.savingsBalanceIdr.compareTo(a.savingsBalanceIdr);
+      if (bySavings != 0) return bySavings;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+
+    return candidates;
+  }
+
+  /// Mengaktifkan kembali ruang pasangan lama beserta seluruh data (tabungan, tanggal jadian,
+  /// hari penting, tempat geofence, dan riwayat singgah). Ruang baru saat ini (jika berbeda)
+  /// ditandai `disconnected` agar perangkat pasangan otomatis berpindah ke ruang lama saat dibuka.
+  Future<CoupleSpace> restorePreviousCoupleSpace({
+    required UserProfile currentUser,
+    required CoupleSpace targetCouple,
+    String? currentCoupleIdToDisconnect,
+  }) async {
+    if (!targetCouple.memberUids.contains(currentUser.uid)) {
+      throw StateError('Anda bukan anggota dari ruang pasangan tersebut.');
+    }
+
+    final now = DateTime.now();
+    final partnerUid = targetCouple.partnerUidOf(currentUser.uid);
+
+    if (isFirebaseAvailable) {
+      final batch = _firestore.batch();
+      batch.update(_firestore.collection('couples').doc(targetCouple.coupleId), {
+        'status': 'active',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (currentCoupleIdToDisconnect != null &&
+          currentCoupleIdToDisconnect.isNotEmpty &&
+          currentCoupleIdToDisconnect != targetCouple.coupleId) {
+        batch.update(
+          _firestore.collection('couples').doc(currentCoupleIdToDisconnect),
+          {
+            'status': 'disconnected',
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+        );
+      }
+      batch.update(_firestore.collection('users').doc(currentUser.uid), {
+        'activeCoupleId': targetCouple.coupleId,
+        'partnerUid': partnerUid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      batch.set(
+        _firestore
+            .collection('users')
+            .doc(currentUser.uid)
+            .collection('location')
+            .doc('settings'),
+        {
+          'uid': currentUser.uid,
+          'coupleId': targetCouple.coupleId,
+          'sharingEnabled': true,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      await batch.commit();
+      if (currentCoupleIdToDisconnect != null &&
+          currentCoupleIdToDisconnect.isNotEmpty &&
+          currentCoupleIdToDisconnect != targetCouple.coupleId) {
+        await _revokeLocalPendingInvitesForCouple(currentCoupleIdToDisconnect);
+      }
+      return targetCouple.copyWith(status: 'active', updatedAt: now);
+    }
+
+    // Mode Lokal
+    final couples = _readLocalMap(_kLocalCouplesMap);
+    final restored = targetCouple.copyWith(status: 'active', updatedAt: now);
+    couples[targetCouple.coupleId] = restored.toMap();
+
+    if (currentCoupleIdToDisconnect != null &&
+        currentCoupleIdToDisconnect.isNotEmpty &&
+        currentCoupleIdToDisconnect != targetCouple.coupleId) {
+      final rawCur = couples[currentCoupleIdToDisconnect];
+      if (rawCur != null) {
+        final cur = CoupleSpace.fromMap(
+          Map<String, dynamic>.from(rawCur as Map),
+        );
+        couples[currentCoupleIdToDisconnect] = cur
+            .copyWith(status: 'disconnected', updatedAt: now)
+            .toMap();
+      }
+    }
+    await _writeLocalMap(_kLocalCouplesMap, couples);
+
+    final users = _readLocalMap(_kLocalUsersMap);
+    final uMap = Map<String, dynamic>.from(users[currentUser.uid] as Map);
+    final updatedUser = UserProfile.fromMap(uMap).copyWith(
+      activeCoupleId: targetCouple.coupleId,
+      partnerUid: partnerUid,
+      updatedAt: now,
+    );
+    uMap.addAll(updatedUser.toMap());
+    users[currentUser.uid] = uMap;
+    await _writeLocalMap(_kLocalUsersMap, users);
+
+    _localAuthController.add(updatedUser);
+    _localCoupleController.add(restored);
+    return restored;
   }
 
   /// Mendapatkan kode undangan lokal yang masih berlaku untuk ruang pasangan (jika ada).
@@ -1094,7 +1276,24 @@ final currentUserStreamProvider = StreamProvider<UserProfile?>((ref) {
 
 final activeCoupleStreamProvider = StreamProvider<CoupleSpace?>((ref) {
   final userAsync = ref.watch(currentUserStreamProvider);
-  final coupleId = userAsync.value?.activeCoupleId;
+  final user = userAsync.value;
   final repo = ref.watch(authAndCoupleRepositoryProvider);
-  return repo.watchCoupleSpace(coupleId);
+  return repo.watchCoupleSpace(user?.activeCoupleId).map((couple) {
+    if (couple != null && couple.status == 'disconnected' && user != null) {
+      repo.checkAndHealCoupleMembership(user);
+    }
+    return couple;
+  });
+});
+
+final restorableCoupleSpacesProvider =
+    FutureProvider.autoDispose<List<CoupleSpace>>((ref) async {
+  final user = ref.watch(currentUserStreamProvider).value;
+  if (user == null) return const [];
+  // Ikut refresh ketika activeCoupleId berubah
+  ref.watch(
+    currentUserStreamProvider.select((a) => a.value?.activeCoupleId),
+  );
+  final repo = ref.watch(authAndCoupleRepositoryProvider);
+  return repo.findRestorableCoupleSpaces(user);
 });

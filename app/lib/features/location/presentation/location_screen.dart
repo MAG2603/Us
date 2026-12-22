@@ -215,7 +215,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
     _mapController.fitCamera(
       CameraFit.bounds(
         bounds: bounds,
-        padding: const EdgeInsets.fromLTRB(60, 80, 60, 80),
+        padding: const EdgeInsets.fromLTRB(60, 80, 60, 114),
         minZoom: 5.0,
         maxZoom: 16.5,
       ),
@@ -485,40 +485,52 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
       );
     }
 
+    const double sheetOverlap = 34.0;
+
     return Scaffold(
       backgroundColor: UsColors.warmBackground,
       body: SafeArea(
-        child: Column(
-          children: [
-            // 1. BAGIAN ATAS: LIVE MAP DENGAN FLOATING PILLS & PIN R / N
-            Expanded(
-              flex: 52,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final mapWidth = constraints.maxWidth;
-                  final mapHeight = constraints.maxHeight;
+        child: LayoutBuilder(
+          builder: (context, outerConstraints) {
+            final sheetTop = outerConstraints.maxHeight * 0.52;
+            final mapContainerHeight = sheetTop + sheetOverlap;
 
-                  return Stack(
-                    children: [
-                      FlutterMap(
-                        mapController: _mapController,
-                        options: MapOptions(
-                          initialCenter: centerPoint,
-                          minZoom: 4.5,
-                          maxZoom: 18.5,
-                          cameraConstraint: const CameraConstraint.containLatitude(),
-                          initialCameraFit: (hasBothLocations &&
-                                  partnerPoint != null &&
-                                  (distanceMeters ?? 0) >= 50)
-                              ? CameraFit.bounds(
-                                  bounds: LatLngBounds.fromPoints(
-                                    [myPoint, partnerPoint],
-                                  ),
-                                  padding: const EdgeInsets.fromLTRB(60, 80, 60, 80),
-                                  minZoom: 5.0,
-                                  maxZoom: 16.5,
-                                )
-                              : null,
+            return Stack(
+              children: [
+                // 1. BAGIAN ATAS: LIVE MAP MEMANJANG DI BELAKANG SUDUT MELENGKUNG PANEL BAWAH
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: mapContainerHeight,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final mapWidth = constraints.maxWidth;
+                      final mapHeight = constraints.maxHeight;
+                      final visibleMapHeight =
+                          math.max(0.0, mapHeight - sheetOverlap);
+
+                      return Stack(
+                        children: [
+                          FlutterMap(
+                            mapController: _mapController,
+                            options: MapOptions(
+                              initialCenter: centerPoint,
+                              minZoom: 4.5,
+                              maxZoom: 18.5,
+                              cameraConstraint: const CameraConstraint.containLatitude(),
+                              initialCameraFit: (hasBothLocations &&
+                                      partnerPoint != null &&
+                                      (distanceMeters ?? 0) >= 50)
+                                  ? CameraFit.bounds(
+                                      bounds: LatLngBounds.fromPoints(
+                                        [myPoint, partnerPoint],
+                                      ),
+                                      padding: const EdgeInsets.fromLTRB(60, 80, 60, 114),
+                                      minZoom: 5.0,
+                                      maxZoom: 16.5,
+                                    )
+                                  : null,
                           initialZoom: (hasBothLocations &&
                                   partnerPoint != null &&
                                   (distanceMeters ?? 0) < 50)
@@ -912,7 +924,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                   // Tombol Kanan Bawah Peta: Street View Cepat & Kembali ke Tampilan Dua Posisi Pasangan
                   Positioned(
                     right: 18,
-                    bottom: 16,
+                    bottom: 16 + sheetOverlap,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1002,7 +1014,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                       const halfAvatar = avatarSize / 2;
                       const marginH = 14.0;
                       const marginT = 76.0;
-                      const marginB = 22.0;
+                      const marginB = 22.0 + sheetOverlap;
 
                       final minX = marginH + halfAvatar;
                       final maxX = mapWidth - marginH - halfAvatar;
@@ -1020,7 +1032,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                         myEdgeOffset = _calculateEdgeClampedOffset(
                           targetScreen: myScreen,
                           width: mapWidth,
-                          height: mapHeight,
+                          height: visibleMapHeight,
                           avatarSize: avatarSize,
                         );
                       }
@@ -1038,7 +1050,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                           partnerEdgeOffset = _calculateEdgeClampedOffset(
                             targetScreen: partnerScreen,
                             width: mapWidth,
-                            height: mapHeight,
+                            height: visibleMapHeight,
                             avatarSize: avatarSize,
                           );
                         }
@@ -1105,8 +1117,11 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         ),
 
             // 2. BAGIAN BAWAH: PANEL PUTIH MELENGKUNG DENGAN LINIMASA 24 JAM LANGSUNG DI BAWAH PETA (SESUAI LOVE8)
-            Expanded(
-              flex: 48,
+            Positioned(
+              top: sheetTop,
+              left: 0,
+              right: 0,
+              bottom: 0,
               child: Container(
                 width: double.infinity,
                 decoration: BoxDecoration(
@@ -1322,6 +1337,8 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
               ),
             ),
           ],
+        );
+          },
         ),
       ),
     );
