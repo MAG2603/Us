@@ -635,6 +635,12 @@ class AuthAndCoupleRepository {
       });
 
       await batch.commit();
+      await _cacheLocalPendingInvite(
+        coupleId: coupleId,
+        inviteHash: inviteHash,
+        invitation: invitation,
+        rawInviteCode: rawInviteCode,
+      );
       return (couple: couple, invitation: invitation);
     }
 
@@ -643,10 +649,12 @@ class AuthAndCoupleRepository {
     couples[coupleId] = couple.toMap();
     await _writeLocalMap(_kLocalCouplesMap, couples);
 
-    final invites = _readLocalMap(_kLocalInvitesMap);
-    invites[inviteHash] = invitation.toMap()
-      ..['rawCodePreview'] = rawInviteCode;
-    await _writeLocalMap(_kLocalInvitesMap, invites);
+    await _cacheLocalPendingInvite(
+      coupleId: coupleId,
+      inviteHash: inviteHash,
+      invitation: invitation,
+      rawInviteCode: rawInviteCode,
+    );
 
     final users = _readLocalMap(_kLocalUsersMap);
     final uMap = Map<String, dynamic>.from(users[creator.uid] as Map);
@@ -695,14 +703,65 @@ class AuthAndCoupleRepository {
         'createdAt': FieldValue.serverTimestamp(),
         'acceptedByUid': null,
       });
+      await _cacheLocalPendingInvite(
+        coupleId: coupleId,
+        inviteHash: inviteHash,
+        invitation: invitation,
+        rawInviteCode: rawInviteCode,
+      );
       return invitation;
     }
 
+    await _cacheLocalPendingInvite(
+      coupleId: coupleId,
+      inviteHash: inviteHash,
+      invitation: invitation,
+      rawInviteCode: rawInviteCode,
+    );
+    return invitation;
+  }
+
+  /// Menyimpan preview kode undangan terbaru secara lokal (baik mode Firebase maupun Lokal)
+  /// dan menandai kode lama milik coupleId yang sama sebagai revoked agar UI selalu menampilkan kode aktif.
+  Future<void> _cacheLocalPendingInvite({
+    required String coupleId,
+    required String inviteHash,
+    required CoupleInvitation invitation,
+    required String rawInviteCode,
+  }) async {
     final invites = _readLocalMap(_kLocalInvitesMap);
+    for (final key in invites.keys.toList()) {
+      final entry = invites[key];
+      if (entry is Map &&
+          entry['coupleId'] == coupleId &&
+          entry['status'] == 'pending') {
+        final updated = Map<String, dynamic>.from(entry)
+          ..['status'] = 'revoked';
+        invites[key] = updated;
+      }
+    }
     invites[inviteHash] = invitation.toMap()
       ..['rawCodePreview'] = rawInviteCode;
     await _writeLocalMap(_kLocalInvitesMap, invites);
-    return invitation;
+  }
+
+  Future<void> _revokeLocalPendingInvitesForCouple(String coupleId) async {
+    final invites = _readLocalMap(_kLocalInvitesMap);
+    bool changed = false;
+    for (final key in invites.keys.toList()) {
+      final entry = invites[key];
+      if (entry is Map &&
+          entry['coupleId'] == coupleId &&
+          entry['status'] == 'pending') {
+        final updated = Map<String, dynamic>.from(entry)
+          ..['status'] = 'revoked';
+        invites[key] = updated;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await _writeLocalMap(_kLocalInvitesMap, invites);
+    }
   }
 
   /// Bergabung ke ruang pasangan menggunakan kode undangan (AUTH-06 & AUTH-07).
@@ -942,8 +1001,11 @@ class AuthAndCoupleRepository {
         SetOptions(merge: true),
       );
       await batch.commit();
+      await _revokeLocalPendingInvitesForCouple(coupleId);
       return;
     }
+
+    await _revokeLocalPendingInvitesForCouple(coupleId);
 
     final couples = _readLocalMap(_kLocalCouplesMap);
     final rawCouple = couples[coupleId];
@@ -972,15 +1034,15 @@ class AuthAndCoupleRepository {
     _localCoupleController.add(null);
   }
 
-  // Helper kriptografis untuk membuat 8 karakter kode undangan (tanpa karakter ambigu 0/O/1/I)
+  // Helper kriptografis untuk membuat 6 karakter kode undangan (tanpa karakter ambigu 0/O/1/I)
+  // agar cocok 1:1 dengan 6 kotak digit pada layar pairing.
   String _generateSecureInviteCode() {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rand = Random.secure();
-    final chars = List.generate(
-      8,
+    return List.generate(
+      6,
       (_) => alphabet[rand.nextInt(alphabet.length)],
     ).join();
-    return '${chars.substring(0, 4)}-${chars.substring(4, 8)}';
   }
 
   String _hashPassword(String password) {

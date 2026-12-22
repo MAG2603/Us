@@ -102,7 +102,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final rawCode =
         authRepo.getLatestPendingInviteCodeSync(couple?.coupleId) ??
         couple?.coupleId ??
-        '482916';
+        '';
     final formattedPairingCode = _formatPairingDisplay(rawCode);
 
     return Scaffold(

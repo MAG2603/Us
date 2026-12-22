@@ -305,9 +305,12 @@ class CoupleInvitation {
     return current.isAfter(expiresAt);
   }
 
-  /// Menghitung SHA-256 hash dari kode undangan (normalisasi huruf kapital & tanpa spasi).
+  /// Menghitung SHA-256 hash dari kode undangan (normalisasi huruf kapital & hapus spasi/tanda hubung).
   static String hashInviteCode(String rawCode) {
-    final normalized = rawCode.trim().toUpperCase().replaceAll('-', '');
+    final normalized = rawCode
+        .trim()
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9]'), '');
     final bytes = utf8.encode(normalized);
     return sha256.convert(bytes).toString();
   }

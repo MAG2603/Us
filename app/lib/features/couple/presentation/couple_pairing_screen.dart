@@ -68,37 +68,64 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
     super.dispose();
   }
 
-  Future<void> _createSpace(UserProfile user) async {
+  Future<String?> _createOrRegenerateCode(
+    UserProfile user,
+    CoupleSpace? couple,
+  ) async {
+    if (_isBusy) return null;
     setState(() {
       _isBusy = true;
       _errorMessage = null;
     });
 
     try {
-      final result = await ref
-          .read(authAndCoupleRepositoryProvider)
-          .createCoupleSpaceAndInvite(creator: user);
+      final authRepo = ref.read(authAndCoupleRepositoryProvider);
+      final canReusePendingSpace = couple != null &&
+          couple.status == 'pending' &&
+          couple.memberUids.length == 1 &&
+          couple.memberUids.contains(user.uid);
 
-      if (user.birthday != null && user.birthday!.isNotEmpty) {
-        await ref.read(momentsRepositoryProvider).addImportantDate(
-              coupleId: result.couple.coupleId,
-              creatorUid: user.uid,
-              title: 'Ulang Tahun ${user.displayName}',
-              dateIso: user.birthday!,
-              category: MomentCategory.birthday,
-              isRecurringYearly: true,
-            );
+      late final CoupleInvitation invitation;
+      late final String targetCoupleId;
+
+      if (canReusePendingSpace) {
+        invitation = await authRepo.regenerateInviteCode(
+          creator: user,
+          coupleId: couple.coupleId,
+        );
+        targetCoupleId = couple.coupleId;
+      } else {
+        final result = await authRepo.createCoupleSpaceAndInvite(creator: user);
+        invitation = result.invitation;
+        targetCoupleId = result.couple.coupleId;
+
+        // Pastikan kegagalan penambahan tanggal ulang tahun tidak menggagalkan
+        // penampilan kode pairing yang baru dibuat.
+        if (user.birthday != null && user.birthday!.isNotEmpty) {
+          try {
+            await ref.read(momentsRepositoryProvider).addImportantDate(
+                  coupleId: targetCoupleId,
+                  creatorUid: user.uid,
+                  title: 'Ulang Tahun ${user.displayName}',
+                  dateIso: user.birthday!,
+                  category: MomentCategory.birthday,
+                  isRecurringYearly: true,
+                );
+          } catch (_) {}
+        }
       }
 
       if (mounted) {
-        setState(() => _activeInvitation = result.invitation);
+        setState(() => _activeInvitation = invitation);
       }
+      return invitation.rawCodeForCreatorOnly;
     } catch (e) {
       if (mounted) {
         setState(() {
           _errorMessage = e.toString().replaceFirst('Bad state: ', '');
         });
       }
+      return null;
     } finally {
       if (mounted) {
         setState(() => _isBusy = false);
@@ -107,10 +134,14 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
   }
 
   Future<void> _joinWithCode(UserProfile user) async {
-    final code = _inviteCodeCtrl.text.trim();
-    if (code.length < 6) {
+    final normalizedCode = _inviteCodeCtrl.text
+        .trim()
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (normalizedCode.length < 6) {
       setState(() {
-        _errorMessage = 'Masukkan kode pairing dari pasanganmu terlebih dahulu.';
+        _errorMessage =
+            'Masukkan 6 karakter kode pairing dari pasanganmu terlebih dahulu.';
       });
       return;
     }
@@ -123,17 +154,22 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
     try {
       final couple = await ref
           .read(authAndCoupleRepositoryProvider)
-          .joinCoupleWithInviteCode(joiner: user, rawInviteCode: code);
+          .joinCoupleWithInviteCode(
+            joiner: user,
+            rawInviteCode: normalizedCode,
+          );
 
       if (user.birthday != null && user.birthday!.isNotEmpty) {
-        await ref.read(momentsRepositoryProvider).addImportantDate(
-              coupleId: couple.coupleId,
-              creatorUid: user.uid,
-              title: 'Ulang Tahun ${user.displayName}',
-              dateIso: user.birthday!,
-              category: MomentCategory.birthday,
-              isRecurringYearly: true,
-            );
+        try {
+          await ref.read(momentsRepositoryProvider).addImportantDate(
+                coupleId: couple.coupleId,
+                creatorUid: user.uid,
+                title: 'Ulang Tahun ${user.displayName}',
+                dateIso: user.birthday!,
+                category: MomentCategory.birthday,
+                isRecurringYearly: true,
+              );
+        } catch (_) {}
       }
     } catch (e) {
       if (mounted) {
@@ -214,10 +250,22 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    final displayInviteCode =
-        _activeInvitation?.rawCodeForCreatorOnly ??
-        authRepo.getLatestPendingInviteCodeSync(couple?.coupleId);
-
+    final isPendingMine = couple != null &&
+        couple.status == 'pending' &&
+        couple.memberUids.length == 1 &&
+        couple.memberUids.contains(user.uid);
+    final activeInv = _activeInvitation;
+    final isActiveInvValid = activeInv != null &&
+        activeInv.creatorUid == user.uid &&
+        !activeInv.isExpired() &&
+        (couple == null ||
+            couple.status != 'disconnected' ||
+            activeInv.coupleId != couple.coupleId);
+    final displayInviteCode = isActiveInvValid
+        ? activeInv.rawCodeForCreatorOnly
+        : (isPendingMine
+            ? authRepo.getLatestPendingInviteCodeSync(couple.coupleId)
+            : null);
 
     final cleanChars = (displayInviteCode ?? '')
         .replaceAll(RegExp(r'[^A-Za-z0-9]'), '')
@@ -257,7 +305,6 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
                                   myInitial: myInitial,
                                   sixBoxes: sixBoxes,
                                   displayInviteCode: displayInviteCode,
-                                  rawCodeToCopy: displayInviteCode ?? '482916',
                                   authRepo: authRepo,
                                 )
                               : _buildStep2Permissions(
@@ -287,7 +334,6 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
     required String myInitial,
     required List<String> sixBoxes,
     required String? displayInviteCode,
-    required String rawCodeToCopy,
     required AuthAndCoupleRepository authRepo,
   }) {
     return Column(
@@ -492,8 +538,8 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 4.5),
                   child: GestureDetector(
                     onTap: () {
-                      if (couple == null) {
-                        _createSpace(user);
+                      if (displayInviteCode == null) {
+                        _createOrRegenerateCode(user, couple);
                       }
                     },
                     child: Container(
@@ -543,29 +589,45 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
               fontWeight: FontWeight.w500,
             ),
           ),
-          if (displayInviteCode == null) ...[
-            const SizedBox(height: 14),
-            Center(
-              child: ElevatedButton.icon(
-                onPressed: _isBusy ? null : () => _createSpace(user),
-                icon: const Icon(Icons.qr_code_rounded, size: 20),
-                label: const Text(
-                  'Buat Kode Pairing Baru',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: UsColors.primaryBlue,
-                  foregroundColor: Colors.white,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
+          const SizedBox(height: 14),
+          Center(
+            child: displayInviteCode == null
+                ? ElevatedButton.icon(
+                    onPressed: _isBusy
+                        ? null
+                        : () => _createOrRegenerateCode(user, couple),
+                    icon: const Icon(Icons.qr_code_rounded, size: 20),
+                    label: const Text(
+                      'Buat Kode Pairing Baru',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: UsColors.primaryBlue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  )
+                : TextButton.icon(
+                    onPressed: _isBusy
+                        ? null
+                        : () => _createOrRegenerateCode(user, couple),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text(
+                      'Buat Kode Baru',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: UsColors.primaryBlue,
+                    ),
                   ),
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 24),
+          ),
+          const SizedBox(height: 18),
 
           // 5. Tombol "Salin" & "Bagikan"
           Row(
@@ -573,15 +635,16 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
               Expanded(
                 child: GestureDetector(
                   onTap: () async {
-                    if (couple == null) {
-                      await _createSpace(user);
-                    }
-                    Clipboard.setData(ClipboardData(text: rawCodeToCopy));
+                    if (_isBusy) return;
+                    final code = displayInviteCode ??
+                        await _createOrRegenerateCode(user, couple);
+                    if (code == null || code.isEmpty) return;
+                    await Clipboard.setData(ClipboardData(text: code));
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Kode pairing berhasil disalin!'),
-                          duration: Duration(seconds: 2),
+                        SnackBar(
+                          content: Text('Kode pairing $code berhasil disalin!'),
+                          duration: const Duration(seconds: 2),
                         ),
                       );
                     }
@@ -626,11 +689,12 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
               Expanded(
                 child: GestureDetector(
                   onTap: () async {
-                    if (couple == null && user.activeCoupleId == null) {
-                      await _createSpace(user);
-                    }
+                    if (_isBusy) return;
+                    final code = displayInviteCode ??
+                        await _createOrRegenerateCode(user, couple);
+                    if (code == null || code.isEmpty) return;
                     final shareText =
-                        'Yuk gabung ke ruang berdua kita di aplikasi Us dengan kode pairing: $rawCodeToCopy';
+                        'Yuk gabung ke ruang berdua kita di aplikasi Us dengan kode pairing: $code';
                     try {
                       await SharePlus.instance.share(
                         ShareParams(
@@ -639,7 +703,7 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
                         ),
                       );
                     } catch (_) {
-                      Clipboard.setData(ClipboardData(text: shareText));
+                      await Clipboard.setData(ClipboardData(text: shareText));
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
@@ -718,6 +782,7 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
               controller: _inviteCodeCtrl,
               textCapitalization: TextCapitalization.characters,
               textAlign: TextAlign.center,
+              onSubmitted: (_) => _joinWithCode(user),
               style: const TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.w800,
@@ -729,7 +794,7 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
                   horizontal: 18,
                   vertical: 18,
                 ),
-                hintText: '482916 / XXXX-XXXX',
+                hintText: 'Contoh: A7K9M2',
                 hintStyle: const TextStyle(
                   color: UsColors.textMuted,
                   fontSize: 17,
@@ -803,10 +868,12 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
                       _inviteCodeCtrl.text.trim().isNotEmpty) {
                     await _joinWithCode(user);
                   } else {
-                    if (couple == null) {
-                      await _createSpace(user);
+                    if (displayInviteCode == null) {
+                      final createdCode =
+                          await _createOrRegenerateCode(user, couple);
+                      if (createdCode == null || createdCode.isEmpty) return;
                     }
-                    if (mounted) {
+                    if (mounted && _errorMessage == null) {
                       setState(() => _onboardingStep = 2);
                     }
                   }

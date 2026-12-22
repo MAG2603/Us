@@ -46,9 +46,13 @@ RELEASE_JSON=$(curl -s -X POST \
 UPLOAD_URL=$(echo "$RELEASE_JSON" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('upload_url','').split('{')[0])")
 
 if [[ -z "$UPLOAD_URL" ]]; then
-  echo "   Rilis $VERSION_TAG sudah ada, mengambil upload_url..."
+  echo "   Rilis $VERSION_TAG sudah ada, memperbarui asset APK..."
   RELEASE_JSON=$(curl -s -H "Authorization: token $TOKEN" "https://api.github.com/repos/$OWNER/$REPO/releases/tags/$VERSION_TAG")
   UPLOAD_URL=$(echo "$RELEASE_JSON" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('upload_url','').split('{')[0])")
+  OLD_ASSET_ID=$(echo "$RELEASE_JSON" | python3 -c "import sys, json; assets=json.load(sys.stdin).get('assets',[]); print(next((a['id'] for a in assets if a.get('name')=='Us-App-Release.apk'), ''))")
+  if [[ -n "$OLD_ASSET_ID" ]]; then
+    curl -s -X DELETE -H "Authorization: token $TOKEN" "https://api.github.com/repos/$OWNER/$REPO/releases/assets/$OLD_ASSET_ID" > /dev/null
+  fi
 fi
 
 echo "4. Mengunggah $APK_PATH ke GitHub Releases..."

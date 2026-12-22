@@ -410,6 +410,22 @@ void main() {
         );
         final rawCode = created.invitation.rawCodeForCreatorOnly!;
 
+        // Pastikan kode pairing berjumlah tepat 6 karakter (cocok 1:1 dengan 6 kotak UI)
+        expect(rawCode.length, 6);
+        // Normalisasi spasi & tanda hubung pada hash harus identik
+        expect(
+          CoupleInvitation.hashInviteCode(
+            '${rawCode.substring(0, 3)} ${rawCode.substring(3, 6)}',
+          ),
+          CoupleInvitation.hashInviteCode(rawCode),
+        );
+        expect(
+          CoupleInvitation.hashInviteCode(
+            '${rawCode.substring(0, 3)}-${rawCode.substring(3, 6)}',
+          ),
+          CoupleInvitation.hashInviteCode(rawCode),
+        );
+
         // Pastikan pemulihan kode undangan lokal bekerja
         expect(
           authRepo.getLatestPendingInviteCodeSync(created.couple.coupleId),
@@ -424,11 +440,48 @@ void main() {
         expect(joinedCouple.memberUids.length, 2);
         expect(joinedCouple.isActive, isTrue);
 
+        // Uji putuskan pasangan lalu hubungkan kembali dengan kode baru
+        await authRepo.disconnectCoupleSpace(
+          currentUser: userA,
+          coupleId: joinedCouple.coupleId,
+        );
+        expect(
+          authRepo.getLatestPendingInviteCodeSync(joinedCouple.coupleId),
+          isNull,
+        );
+        final recreated = await authRepo.createCoupleSpaceAndInvite(
+          creator: userA.copyWith(clearActiveCouple: true, clearPartnerUid: true),
+        );
+        final newCode = recreated.invitation.rawCodeForCreatorOnly!;
+        expect(newCode.length, 6);
+        expect(
+          authRepo.getLatestPendingInviteCodeSync(recreated.couple.coupleId),
+          newCode,
+        );
+        // Regenerate harus menimpa kode lama dengan kode baru
+        final regenerated = await authRepo.regenerateInviteCode(
+          creator: userA.copyWith(activeCoupleId: recreated.couple.coupleId),
+          coupleId: recreated.couple.coupleId,
+        );
+        final latestCode = regenerated.rawCodeForCreatorOnly!;
+        expect(latestCode.length, 6);
+        expect(
+          authRepo.getLatestPendingInviteCodeSync(recreated.couple.coupleId),
+          latestCode,
+        );
+        final rejoined = await authRepo.joinCoupleWithInviteCode(
+          joiner: userB,
+          rawInviteCode:
+              '${latestCode.substring(0, 3)} ${latestCode.substring(3, 6)}',
+        );
+        expect(rejoined.isActive, isTrue);
+        expect(rejoined.memberUids.length, 2);
+
         // User C mencoba menggunakan kode undangan yang sama atau masuk ke ruang yang sudah penuh -> DITOLAK!
         expect(
           () => authRepo.joinCoupleWithInviteCode(
             joiner: userC,
-            rawInviteCode: rawCode,
+            rawInviteCode: latestCode,
           ),
           throwsStateError,
         );
@@ -436,7 +489,7 @@ void main() {
         // Buat kode baru saat ruang sudah penuh (2 anggota) lalu User C mencoba masuk -> tetap DITOLAK!
         final secondInvite = await authRepo.regenerateInviteCode(
           creator: userA,
-          coupleId: joinedCouple.coupleId,
+          coupleId: rejoined.coupleId,
         );
         expect(
           () => authRepo.joinCoupleWithInviteCode(
@@ -1278,8 +1331,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.9',
-        buildNumber: 10,
+        versionText: '1.0.10',
+        buildNumber: 11,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );
@@ -1293,19 +1346,19 @@ void main() {
 
       // 7. GitHub Releases OTA JSON Parser (MAG2603/Us)
       final ghParsed = OtaUpdateService.parseGitHubReleaseJson({
-        'tag_name': 'v1.0.9+10',
+        'tag_name': 'v1.0.10+11',
         'published_at': '2026-11-28T14:00:00Z',
         'assets': [
           {
             'name': 'Us-App-Release.apk',
             'browser_download_url':
-                'https://github.com/MAG2603/Us/releases/download/v1.0.9%2B10/Us-App-Release.apk',
+                'https://github.com/MAG2603/Us/releases/download/v1.0.10%2B11/Us-App-Release.apk',
           },
         ],
       });
       expect(ghParsed, isNotNull);
-      expect(ghParsed!.versionText, '1.0.9');
-      expect(ghParsed.buildNumber, 10);
+      expect(ghParsed!.versionText, '1.0.10');
+      expect(ghParsed.buildNumber, 11);
       expect(
         ghParsed.isNewerThan(
           OtaUpdateService.currentBuildNumber,

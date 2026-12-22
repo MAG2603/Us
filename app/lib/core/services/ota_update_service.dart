@@ -41,8 +41,8 @@ class OtaReleaseInfo {
 /// - Memicu Native Android Package Installer (`FileProvider`) untuk melakukan **In-Place Update (Timpa Langsung)**
 ///   tanpa menghapus aplikasi lama, tanpa kehilangan sesi login, dan tanpa mereset izin lokasi.
 class OtaUpdateService {
-  static const String currentVersionName = '1.0.8';
-  static const int currentBuildNumber = 9;
+  static const String currentVersionName = '1.0.9';
+  static const int currentBuildNumber = 10;
   static const String currentFullVersion = '$currentVersionName+$currentBuildNumber';
   static const String githubOwner = 'MAG2603';
   static const String githubRepo = 'Us';
