@@ -167,10 +167,26 @@ class AuthAndCoupleRepository {
     return false;
   }
 
-  /// Mencari ruang pasangan lama (`disconnected`) yang masih menyimpan data (tabungan, tanggal mulai, dll.)
-  /// milik pengguna saat ini agar dapat dipulihkan dalam satu ketukan.
-  Future<List<CoupleSpace>> findRestorableCoupleSpaces(UserProfile user) async {
+  /// Menilai apakah sebuah ruang pasangan benar-benar berisi data (tabungan, tanggal mulai, atau target)
+  /// sehingga ruang kosong tidak pernah ditawarkan kembali saat pemulihan.
+  static bool hasMeaningfulData(CoupleSpace c) {
+    return c.savingsBalanceIdr > 0 ||
+        (c.relationshipStartDate != null &&
+            c.relationshipStartDate!.trim().isNotEmpty) ||
+        (c.savingsGoalTitle != null &&
+            c.savingsGoalTitle!.trim().isNotEmpty) ||
+        (c.savingsGoalTargetIdr != null && c.savingsGoalTargetIdr! > 0);
+  }
+
+  /// Mencari ruang pasangan lama (`disconnected`) yang benar-benar menyimpan data (tabungan,
+  /// tanggal mulai, atau target) milik pengguna saat ini. Ruang kosong dan ruang yang lebih kecil
+  /// dari ruang aktif saat ini tidak akan ditawarkan agar pengguna tidak salah memulihkan ruang kosong.
+  Future<List<CoupleSpace>> findRestorableCoupleSpaces(
+    UserProfile user, {
+    CoupleSpace? currentActiveCouple,
+  }) async {
     final List<CoupleSpace> candidates = [];
+    CoupleSpace? activeCouple = currentActiveCouple;
 
     if (isFirebaseAvailable) {
       try {
@@ -180,9 +196,13 @@ class AuthAndCoupleRepository {
             .get();
         for (final doc in snap.docs) {
           final c = CoupleSpace.fromMap(doc.data());
-          if (c.coupleId != user.activeCoupleId &&
-              c.status == 'disconnected' &&
-              c.memberUids.length >= 2) {
+          if (c.coupleId == user.activeCoupleId) {
+            activeCouple ??= c;
+            continue;
+          }
+          if (c.status == 'disconnected' &&
+              c.memberUids.length >= 2 &&
+              hasMeaningfulData(c)) {
             candidates.add(c);
           }
         }
@@ -193,21 +213,35 @@ class AuthAndCoupleRepository {
       final couples = _readLocalMap(_kLocalCouplesMap);
       for (final raw in couples.values) {
         final c = CoupleSpace.fromMap(Map<String, dynamic>.from(raw as Map));
-        if (c.coupleId != user.activeCoupleId &&
-            c.memberUids.contains(user.uid) &&
+        if (c.coupleId == user.activeCoupleId) {
+          activeCouple ??= c;
+          continue;
+        }
+        if (c.memberUids.contains(user.uid) &&
             c.status == 'disconnected' &&
-            c.memberUids.length >= 2) {
+            c.memberUids.length >= 2 &&
+            hasMeaningfulData(c)) {
           candidates.add(c);
         }
       }
     }
 
+    // Jika ruang aktif saat ini sudah berisi data, sembunyikan ruang lama yang tidak punya data lebih besar
+    final cur = activeCouple;
+    if (cur != null && cur.isActive && hasMeaningfulData(cur)) {
+      final curHasStartDate = cur.relationshipStartDate != null &&
+          cur.relationshipStartDate!.trim().isNotEmpty;
+      candidates.removeWhere((c) {
+        final candHasStartDate = c.relationshipStartDate != null &&
+            c.relationshipStartDate!.trim().isNotEmpty;
+        final hasMoreSavings = c.savingsBalanceIdr > cur.savingsBalanceIdr;
+        final fillsMissingDate = !curHasStartDate && candHasStartDate;
+        return !hasMoreSavings && !fillsMissingDate;
+      });
+    }
+
     int score(CoupleSpace c) {
       var s = 0;
-      final hasData = c.savingsBalanceIdr > 0 ||
-          (c.relationshipStartDate != null &&
-              c.relationshipStartDate!.isNotEmpty);
-      if (hasData) s += 100;
       if (user.partnerUid != null &&
           c.memberUids.contains(user.partnerUid)) {
         s += 20;
@@ -220,10 +254,10 @@ class AuthAndCoupleRepository {
     }
 
     candidates.sort((a, b) {
-      final byScore = score(b).compareTo(score(a));
-      if (byScore != 0) return byScore;
       final bySavings = b.savingsBalanceIdr.compareTo(a.savingsBalanceIdr);
       if (bySavings != 0) return bySavings;
+      final byScore = score(b).compareTo(score(a));
+      if (byScore != 0) return byScore;
       return b.updatedAt.compareTo(a.updatedAt);
     });
 
@@ -1290,10 +1324,16 @@ final restorableCoupleSpacesProvider =
     FutureProvider.autoDispose<List<CoupleSpace>>((ref) async {
   final user = ref.watch(currentUserStreamProvider).value;
   if (user == null) return const [];
-  // Ikut refresh ketika activeCoupleId berubah
+  // Ikut refresh ketika activeCoupleId atau isi data ruang aktif berubah
   ref.watch(
     currentUserStreamProvider.select((a) => a.value?.activeCoupleId),
   );
+  final activeCouple = ref.watch(
+    activeCoupleStreamProvider.select((a) => a.value),
+  );
   final repo = ref.watch(authAndCoupleRepositoryProvider);
-  return repo.findRestorableCoupleSpaces(user);
+  return repo.findRestorableCoupleSpaces(
+    user,
+    currentActiveCouple: activeCouple,
+  );
 });

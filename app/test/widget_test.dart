@@ -1332,8 +1332,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.13',
-        buildNumber: 14,
+        versionText: '1.0.14',
+        buildNumber: 15,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );
@@ -1347,19 +1347,19 @@ void main() {
 
       // 7. GitHub Releases OTA JSON Parser (MAG2603/Us)
       final ghParsed = OtaUpdateService.parseGitHubReleaseJson({
-        'tag_name': 'v1.0.13+14',
+        'tag_name': 'v1.0.14+15',
         'published_at': '2026-11-28T14:00:00Z',
         'assets': [
           {
             'name': 'Us-App-Release.apk',
             'browser_download_url':
-                'https://github.com/MAG2603/Us/releases/download/v1.0.13%2B14/Us-App-Release.apk',
+                'https://github.com/MAG2603/Us/releases/download/v1.0.14%2B15/Us-App-Release.apk',
           },
         ],
       });
       expect(ghParsed, isNotNull);
-      expect(ghParsed!.versionText, '1.0.13');
-      expect(ghParsed.buildNumber, 14);
+      expect(ghParsed!.versionText, '1.0.14');
+      expect(ghParsed.buildNumber, 15);
       expect(
         ghParsed.isNewerThan(
           OtaUpdateService.currentBuildNumber,
@@ -1394,10 +1394,10 @@ void main() {
             latestOtaReleaseStreamProvider.overrideWith(
               (ref) => Stream.value(
                 OtaReleaseInfo(
-                  versionText: '1.0.13',
-                  buildNumber: 14,
+                  versionText: '1.0.14',
+                  buildNumber: 15,
                   apkDownloadUrl:
-                      'https://github.com/MAG2603/Us/releases/download/v1.0.13%2B14/Us-App-Release.apk',
+                      'https://github.com/MAG2603/Us/releases/download/v1.0.14%2B15/Us-App-Release.apk',
                   publishedAt: DateTime(2026, 12, 22),
                 ),
               ),
@@ -1408,13 +1408,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Update v1.0.13 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.14 tersedia'), findsOneWidget);
       expect(find.text('Update'), findsOneWidget);
 
       // Masuk ke form Login -> banner tetap tampil tanpa login
       await tester.tap(find.text('Mulai Sekarang'));
       await tester.pumpAndSettle();
-      expect(find.text('Update v1.0.13 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.14 tersedia'), findsOneWidget);
 
       // 2. Sudah versi terbaru -> banner disembunyikan (pakai Key baru agar ProviderScope fresh)
       await tester.pumpWidget(
@@ -1534,6 +1534,13 @@ void main() {
 
       final refreshedA = repo.getCurrentUserSync();
       expect(refreshedA?.activeCoupleId, oldSpaceRes.couple.coupleId);
+
+      // 5. Setelah pulih ke ruang berisi data, ruang baru yang kosong TIDAK boleh ditawarkan kembali!
+      final afterRestore = await repo.findRestorableCoupleSpaces(
+        refreshedA!,
+        currentActiveCouple: restored,
+      );
+      expect(afterRestore, isEmpty);
     },
   );
 
