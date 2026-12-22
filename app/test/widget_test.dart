@@ -1331,8 +1331,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.10',
-        buildNumber: 11,
+        versionText: '1.0.11',
+        buildNumber: 12,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );
@@ -1346,19 +1346,19 @@ void main() {
 
       // 7. GitHub Releases OTA JSON Parser (MAG2603/Us)
       final ghParsed = OtaUpdateService.parseGitHubReleaseJson({
-        'tag_name': 'v1.0.10+11',
+        'tag_name': 'v1.0.11+12',
         'published_at': '2026-11-28T14:00:00Z',
         'assets': [
           {
             'name': 'Us-App-Release.apk',
             'browser_download_url':
-                'https://github.com/MAG2603/Us/releases/download/v1.0.10%2B11/Us-App-Release.apk',
+                'https://github.com/MAG2603/Us/releases/download/v1.0.11%2B12/Us-App-Release.apk',
           },
         ],
       });
       expect(ghParsed, isNotNull);
-      expect(ghParsed!.versionText, '1.0.10');
-      expect(ghParsed.buildNumber, 11);
+      expect(ghParsed!.versionText, '1.0.11');
+      expect(ghParsed.buildNumber, 12);
       expect(
         ghParsed.isNewerThan(
           OtaUpdateService.currentBuildNumber,
@@ -1366,6 +1366,85 @@ void main() {
         ),
         isTrue,
       );
+    },
+  );
+
+  testWidgets(
+    'AuthScreen menampilkan OtaUpdateBanner tanpa login saat ada rilis baru dan menyembunyikannya saat sudah terbaru',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      // 1. Ada rilis lebih baru -> banner tampil di layar Selamat Datang sebelum login
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            appBackendConfigProvider.overrideWithValue(
+              const AppBackendConfig(
+                isFirebaseAvailable: false,
+                statusMessage: 'Mode Sandbox Lokal',
+              ),
+            ),
+            latestOtaReleaseStreamProvider.overrideWith(
+              (ref) => Stream.value(
+                OtaReleaseInfo(
+                  versionText: '1.0.11',
+                  buildNumber: 12,
+                  apkDownloadUrl:
+                      'https://github.com/MAG2603/Us/releases/download/v1.0.11%2B12/Us-App-Release.apk',
+                  publishedAt: DateTime(2026, 12, 22),
+                ),
+              ),
+            ),
+          ],
+          child: const UsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Update v1.0.11 tersedia'), findsOneWidget);
+      expect(find.text('Update'), findsOneWidget);
+
+      // Masuk ke form Login -> banner tetap tampil tanpa login
+      await tester.tap(find.text('Mulai Sekarang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update v1.0.11 tersedia'), findsOneWidget);
+
+      // 2. Sudah versi terbaru -> banner disembunyikan (pakai Key baru agar ProviderScope fresh)
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('ota_latest_scope'),
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            appBackendConfigProvider.overrideWithValue(
+              const AppBackendConfig(
+                isFirebaseAvailable: false,
+                statusMessage: 'Mode Sandbox Lokal',
+              ),
+            ),
+            latestOtaReleaseStreamProvider.overrideWith(
+              (ref) => Stream.value(
+                OtaReleaseInfo(
+                  versionText: OtaUpdateService.currentVersionName,
+                  buildNumber: OtaUpdateService.currentBuildNumber,
+                  apkDownloadUrl:
+                      'https://github.com/MAG2603/Us/releases/latest/download/Us-App-Release.apk',
+                  publishedAt: DateTime(2026, 12, 22),
+                ),
+              ),
+            ),
+          ],
+          child: const UsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('tersedia'), findsNothing);
     },
   );
 }

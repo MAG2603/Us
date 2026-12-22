@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/us_colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/ota_update_banner.dart';
 import '../../../core/widgets/us_widgets.dart';
 import '../../auth/data/auth_and_couple_repository.dart';
 
@@ -308,6 +309,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                         ),
                       ),
 
+                      // Banner update otomatis (tanpa perlu login)
+                      const OtaUpdateBanner(
+                        margin: EdgeInsets.only(top: 12),
+                      ),
+
                       const Spacer(flex: 2),
                       const SizedBox(height: 16),
 
@@ -564,6 +570,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                   ),
                   const SizedBox(width: 44),
                 ],
+              ),
+
+              // Banner update otomatis (tanpa perlu login)
+              const OtaUpdateBanner(
+                margin: EdgeInsets.only(top: 14),
               ),
               const SizedBox(height: 22),
 

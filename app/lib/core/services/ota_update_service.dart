@@ -41,8 +41,8 @@ class OtaReleaseInfo {
 /// - Memicu Native Android Package Installer (`FileProvider`) untuk melakukan **In-Place Update (Timpa Langsung)**
 ///   tanpa menghapus aplikasi lama, tanpa kehilangan sesi login, dan tanpa mereset izin lokasi.
 class OtaUpdateService {
-  static const String currentVersionName = '1.0.9';
-  static const int currentBuildNumber = 10;
+  static const String currentVersionName = '1.0.10';
+  static const int currentBuildNumber = 11;
   static const String currentFullVersion = '$currentVersionName+$currentBuildNumber';
   static const String githubOwner = 'MAG2603';
   static const String githubRepo = 'Us';
@@ -412,7 +412,9 @@ final otaUpdateServiceProvider = Provider<OtaUpdateService>((ref) {
 });
 
 final latestOtaReleaseStreamProvider = StreamProvider<OtaReleaseInfo?>((ref) {
-  final couple = ref.watch(activeCoupleStreamProvider).value;
+  final coupleId = ref.watch(
+    activeCoupleStreamProvider.select((async) => async.value?.coupleId),
+  );
   final service = ref.watch(otaUpdateServiceProvider);
-  return service.watchLatestRelease(couple?.coupleId);
+  return service.watchLatestRelease(coupleId);
 });

@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../app/theme/us_colors.dart';
 import '../../../core/services/ota_update_service.dart';
+import '../../../core/widgets/ota_update_banner.dart';
 import '../../../core/widgets/us_widgets.dart';
 import '../../auth/data/auth_and_couple_repository.dart';
 import '../../auth/domain/user_and_couple_models.dart';
@@ -806,10 +807,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           if (hasNewUpdate) ...[
             const SizedBox(height: 14),
             ElevatedButton.icon(
-              onPressed: () => _startInAppOtaDownload(
+              onPressed: () => showInAppOtaDownloadDialog(
                 context,
-                otaRelease.apkDownloadUrl,
-                otaRelease.versionText,
+                ref,
+                apkUrl: otaRelease.apkDownloadUrl,
+                versionLabel: otaRelease.versionText,
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF16A34A),
@@ -833,130 +835,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ],
       ),
     );
-  }
-
-  Future<void> _startInAppOtaDownload(
-    BuildContext context,
-    String apkUrl,
-    String versionLabel,
-  ) async {
-    double progress = 0.0;
-    String statusText = 'Menyiapkan pengunduhan...';
-    bool waitingPermission = false;
-    StateSetter? dialogSetState;
-
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            dialogSetState = setDialogState;
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-              ),
-              title: Text(
-                'Memperbarui ke v$versionLabel',
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LinearProgressIndicator(
-                    value: progress > 0 && progress <= 1.0 ? progress : null,
-                    backgroundColor: const Color(0xFFE2E8F0),
-                    color: UsColors.primaryBlue,
-                    minHeight: 8,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    statusText,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: UsColors.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (waitingPermission) ...[
-                    const SizedBox(height: 14),
-                    ElevatedButton(
-                      onPressed: () async {
-                        try {
-                          final svc = ref.read(otaUpdateServiceProvider);
-                          final res = await svc.triggerNativeInstall('');
-                          if (res == 'STARTED' && ctx.mounted) {
-                            Navigator.of(ctx).pop();
-                          }
-                        } catch (e) {
-                          dialogSetState?.call(() {
-                            statusText = 'Gagal membuka pemasang: $e';
-                          });
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF16A34A),
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('Lanjutkan Pasang Update'),
-                    ),
-                    const SizedBox(height: 6),
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text('Tutup'),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    try {
-      final svc = ref.read(otaUpdateServiceProvider);
-      final result = await svc.downloadAndInstallApk(
-        apkUrl: apkUrl,
-        onProgress: (p, text) {
-          dialogSetState?.call(() {
-            progress = p;
-            statusText = text;
-          });
-        },
-      );
-      if (result == 'NEED_PERMISSION') {
-        dialogSetState?.call(() {
-          waitingPermission = true;
-          progress = 1.0;
-          statusText =
-              'Aktifkan izin "Instal aplikasi tidak dikenal", lalu ketuk tombol hijau di bawah untuk memasang update.';
-        });
-      } else {
-        dialogSetState?.call(() {
-          waitingPermission = true;
-          progress = 1.0;
-          statusText =
-              'Unduhan selesai (100%). Jika jendela instalasi belum muncul otomatis, ketuk tombol hijau di bawah.';
-        });
-      }
-    } catch (e) {
-      if (context.mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal mengunduh pembaruan: $e'),
-            backgroundColor: UsColors.danger,
-            duration: const Duration(seconds: 5),
-          ),
-        );
-      }
-    }
   }
 
   Widget _buildCircleActionBtn({

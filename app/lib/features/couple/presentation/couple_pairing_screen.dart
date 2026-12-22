@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../app/theme/us_colors.dart';
+import '../../../core/widgets/ota_update_banner.dart';
 import '../../../core/widgets/us_widgets.dart';
 import '../../auth/data/auth_and_couple_repository.dart';
 import '../../auth/domain/user_and_couple_models.dart';
@@ -392,6 +393,11 @@ class _CouplePairingScreenState extends ConsumerState<CouplePairingScreen> {
               ),
             ),
           ],
+        ),
+
+        // Banner update otomatis (tanpa perlu pairing selesai)
+        const OtaUpdateBanner(
+          margin: EdgeInsets.only(top: 14),
         ),
         const SizedBox(height: 22),
 
