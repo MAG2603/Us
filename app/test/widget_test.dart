@@ -1333,8 +1333,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.15',
-        buildNumber: 16,
+        versionText: '1.0.16',
+        buildNumber: 17,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );
@@ -1348,19 +1348,19 @@ void main() {
 
       // 7. GitHub Releases OTA JSON Parser (MAG2603/Us)
       final ghParsed = OtaUpdateService.parseGitHubReleaseJson({
-        'tag_name': 'v1.0.15+16',
+        'tag_name': 'v1.0.16+17',
         'published_at': '2026-11-28T14:00:00Z',
         'assets': [
           {
             'name': 'Us-App-Release.apk',
             'browser_download_url':
-                'https://github.com/MAG2603/Us/releases/download/v1.0.15%2B16/Us-App-Release.apk',
+                'https://github.com/MAG2603/Us/releases/download/v1.0.16%2B17/Us-App-Release.apk',
           },
         ],
       });
       expect(ghParsed, isNotNull);
-      expect(ghParsed!.versionText, '1.0.15');
-      expect(ghParsed.buildNumber, 16);
+      expect(ghParsed!.versionText, '1.0.16');
+      expect(ghParsed.buildNumber, 17);
       expect(
         ghParsed.isNewerThan(
           OtaUpdateService.currentBuildNumber,
@@ -1395,10 +1395,10 @@ void main() {
             latestOtaReleaseStreamProvider.overrideWith(
               (ref) => Stream.value(
                 OtaReleaseInfo(
-                  versionText: '1.0.15',
-                  buildNumber: 16,
+                  versionText: '1.0.16',
+                  buildNumber: 17,
                   apkDownloadUrl:
-                      'https://github.com/MAG2603/Us/releases/download/v1.0.15%2B16/Us-App-Release.apk',
+                      'https://github.com/MAG2603/Us/releases/download/v1.0.16%2B17/Us-App-Release.apk',
                   publishedAt: DateTime(2026, 12, 22),
                 ),
               ),
@@ -1409,13 +1409,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Update v1.0.15 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.16 tersedia'), findsOneWidget);
       expect(find.text('Update'), findsOneWidget);
 
       // Masuk ke form Login -> banner tetap tampil tanpa login
       await tester.tap(find.text('Mulai Sekarang'));
       await tester.pumpAndSettle();
-      expect(find.text('Update v1.0.15 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.16 tersedia'), findsOneWidget);
 
       // 2. Sudah versi terbaru -> banner disembunyikan (pakai Key baru agar ProviderScope fresh)
       await tester.pumpWidget(

@@ -4,15 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/utils/formatters.dart';
 import '../features/auth/data/auth_and_couple_repository.dart';
 import '../features/auth/presentation/auth_screen.dart';
+import '../features/couple/data/couple_status_service.dart';
 import '../features/couple/presentation/couple_pairing_screen.dart';
 import '../features/home/presentation/home_dashboard_screen.dart';
 import '../features/location/data/location_repository.dart';
 import '../features/location/domain/location_models.dart';
 import '../features/location/presentation/location_screen.dart';
+import '../features/moments/data/moments_repository.dart';
+import '../features/moments/domain/important_date_model.dart';
 import '../features/moments/presentation/moments_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
+import '../features/savings/data/savings_repository.dart';
+import '../features/savings/domain/savings_transaction_model.dart';
 import '../features/savings/presentation/savings_screen.dart';
 import 'theme/us_colors.dart';
 
@@ -30,6 +36,9 @@ class _MainAppShellState extends ConsumerState<MainAppShell>
     with WidgetsBindingObserver {
   int _selectedIndex = 0;
   late final List<Widget> _pages;
+  Set<String>? _seenTxIds;
+  Set<String>? _seenDateIds;
+  int? _lastSeenMoodMs;
 
   @override
   void initState() {
@@ -181,6 +190,111 @@ class _MainAppShellState extends ConsumerState<MainAppShell>
         }
       }
     });
+
+    // Listener Global: Notifikasi saat pasangan menabung atau mengambil tabungan
+    ref.listen<AsyncValue<List<SavingsTransaction>>>(
+      savingsTransactionsStreamProvider,
+      (prev, next) {
+        final items = next.value;
+        final user = ref.read(currentUserStreamProvider).value;
+        final couple = ref.read(activeCoupleStreamProvider).value;
+        if (items == null || user == null || couple == null) return;
+
+        final currentIds = items.map((e) => e.transactionId).toSet();
+        if (_seenTxIds == null) {
+          _seenTxIds = currentIds;
+          return;
+        }
+        final newPartnerTxs = items.where(
+          (tx) =>
+              !_seenTxIds!.contains(tx.transactionId) &&
+              tx.actorUid != user.uid,
+        );
+        for (final tx in newPartnerTxs) {
+          final isDeposit = tx.type == SavingsTransactionType.deposit ||
+              tx.type == SavingsTransactionType.adjustment;
+          final actorName = tx.actorNameSnapshot.isNotEmpty
+              ? tx.actorNameSnapshot
+              : couple.partnerNameOf(user.uid);
+          final amountStr = Formatters.formatIdr(tx.amountIdr);
+          LocalReminderService.showPartnerActivityNotification(
+            id: 4000 + (tx.transactionId.hashCode.abs() % 1000),
+            title: isDeposit
+                ? '💰 $actorName menabung $amountStr'
+                : '💸 $actorName mengambil $amountStr',
+            body: tx.note.isNotEmpty
+                ? tx.note
+                : 'Saldo tabungan bersama telah diperbarui.',
+            subText: 'Us • Tabungan',
+          );
+        }
+        _seenTxIds = currentIds;
+      },
+    );
+
+    // Listener Global: Notifikasi saat pasangan mengirim sapaan "Kangen" atau status baru
+    ref.listen<AsyncValue<CoupleMoodStatus?>>(
+      partnerMoodStatusStreamProvider,
+      (prev, next) {
+        final mood = next.value;
+        final user = ref.read(currentUserStreamProvider).value;
+        final couple = ref.read(activeCoupleStreamProvider).value;
+        if (mood == null || user == null || couple == null) return;
+
+        final moodMs = mood.updatedAt.millisecondsSinceEpoch;
+        if (_lastSeenMoodMs == null) {
+          _lastSeenMoodMs = moodMs;
+          return;
+        }
+        if (moodMs > _lastSeenMoodMs! && mood.uid != user.uid && mood.isFresh) {
+          _lastSeenMoodMs = moodMs;
+          final partnerName = mood.senderName.isNotEmpty
+              ? mood.senderName
+              : couple.partnerNameOf(user.uid);
+          LocalReminderService.showPartnerActivityNotification(
+            id: 5000 + (mood.uid.hashCode.abs() % 500),
+            title: mood.isPoke
+                ? '💕 $partnerName mengirim sapaan!'
+                : '💬 Status baru dari $partnerName',
+            body: mood.message,
+            subText: 'Us • Sapaan',
+          );
+        }
+      },
+    );
+
+    // Listener Global: Notifikasi saat pasangan menambah hari penting baru
+    ref.listen<AsyncValue<List<ImportantDateItem>>>(
+      importantDatesStreamProvider,
+      (prev, next) {
+        final dates = next.value;
+        final user = ref.read(currentUserStreamProvider).value;
+        final couple = ref.read(activeCoupleStreamProvider).value;
+        if (dates == null || user == null || couple == null) return;
+
+        final currentIds = dates.map((d) => d.dateId).toSet();
+        if (_seenDateIds == null) {
+          _seenDateIds = currentIds;
+          return;
+        }
+        final newPartnerDates = dates.where(
+          (d) =>
+              !_seenDateIds!.contains(d.dateId) &&
+              d.createdByUid != user.uid &&
+              !d.isArchived,
+        );
+        for (final d in newPartnerDates) {
+          final partnerName = couple.partnerNameOf(user.uid);
+          LocalReminderService.showPartnerActivityNotification(
+            id: 6000 + (d.dateId.hashCode.abs() % 1000),
+            title: '📅 $partnerName menambah hari penting',
+            body: '${d.title} • ${d.date}',
+            subText: 'Us • Kalender',
+          );
+        }
+        _seenDateIds = currentIds;
+      },
+    );
 
     return Scaffold(
       backgroundColor: UsColors.warmBackground,

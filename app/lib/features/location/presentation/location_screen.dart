@@ -497,7 +497,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         isConnected: isPartnerConnected,
         isMale1: isUserMale,
         isMale2: !isUserMale,
-        isOngoing: false,
+        isOngoing: true,
       );
       _locRepo.syncHomeWidgetData(
         coupleNames: '${user.displayName} & $partnerName',

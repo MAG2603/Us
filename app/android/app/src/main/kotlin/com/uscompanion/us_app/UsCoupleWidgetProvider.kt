@@ -62,9 +62,12 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             val pi = PendingIntent.getActivity(context, 75430, launchIntent, flags)
 
             return RemoteViews(context.packageName, R.layout.us_couple_widget).apply {
-                setTextViewText(R.id.widget_couple_names, coupleNames)
+                setTextViewText(R.id.widget_couple_names, "♥ $coupleNames")
                 setTextViewText(R.id.widget_days_together, days)
-                setTextViewText(R.id.widget_partner_place, place)
+                setTextViewText(
+                    R.id.widget_partner_place,
+                    if (place.startsWith("📍")) place else "📍 $place"
+                )
                 setTextViewText(R.id.widget_distance, distance)
                 setTextViewText(R.id.widget_meta, metaText)
                 setOnClickPendingIntent(R.id.us_widget_root, pi)

@@ -342,7 +342,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
       isConnected: isPartnerConnected,
       isMale1: effectiveUser.isMale,
       isMale2: !effectiveUser.isMale,
-      isOngoing: false,
+      isOngoing: true,
     );
 
     // Evaluasi Notifikasi Geofence Transisi (Sampai / Meninggalkan Kost, Kampus, dll)

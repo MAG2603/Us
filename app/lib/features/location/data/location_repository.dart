@@ -2175,6 +2175,35 @@ class LocationRepository {
         );
       }
     }
+
+    // Kasus 4: Notifikasi saat pasangan mulai bergerak / sedang di jalan (anti-spam cooldown 15 menit)
+    final movingKey = 'us_last_partner_moving_$partnerUid';
+    final movingNotifMsKey = 'us_last_partner_moving_notif_ms_$partnerUid';
+    final wasMoving = _prefs.getBool(movingKey) ?? false;
+    final isNowMoving = sample.isMoving;
+    await _prefs.setBool(movingKey, isNowMoving);
+
+    if (!wasMoving && isNowMoving && matchedPlace == null) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final lastNotifMs = _prefs.getInt(movingNotifMsKey) ?? 0;
+      if (nowMs - lastNotifMs >= 15 * 60 * 1000) {
+        await _prefs.setInt(movingNotifMsKey, nowMs);
+        final speedKmh = sample.validSpeedKmh?.round();
+        final isVehicle = sample.isVehicleMoving;
+        final title = isVehicle
+            ? '🛵 $partnerName sedang di jalan'
+            : '🚶 $partnerName sedang berjalan';
+        final body = (speedKmh != null && speedKmh >= 4)
+            ? '$partnerName terpantau bergerak sekitar $speedKmh km/jam.'
+            : '$partnerName sedang dalam perjalanan.';
+        await LocalReminderService.showPartnerActivityNotification(
+          id: 3100 + (partnerUid.hashCode.abs() % 500),
+          title: title,
+          body: body,
+          subText: 'Us • Perjalanan',
+        );
+      }
+    }
   }
 
   /// Membuka Google Street View 360° Panorama langsung di aplikasi Google Maps / Browser eksternal

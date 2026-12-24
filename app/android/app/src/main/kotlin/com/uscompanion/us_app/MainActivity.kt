@@ -31,7 +31,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private val CHANNEL_NAME = "com.uscompanion.us_app/custom_notification"
-    private val NOTIFICATION_CHANNEL_ID = "us_custom_distance_status_channel"
+    private val LEGACY_NOTIFICATION_CHANNEL_ID = "us_custom_distance_status_channel"
+    private val NOTIFICATION_CHANNEL_ID = "us_custom_distance_status_v2_channel"
     private val NOTIFICATION_ID = 999
     private var pendingApkPathAfterPermission: String? = null
 
@@ -81,7 +82,7 @@ class MainActivity : FlutterActivity() {
                         val daysTogether = call.argument<String>("daysTogether") ?: "467 Hari"
                         val isMale1 = call.argument<Boolean>("isMale1") ?: true
                         val isMale2 = call.argument<Boolean>("isMale2") ?: !isMale1
-                        val isOngoing = call.argument<Boolean>("isOngoing") ?: false
+                        val isOngoing = call.argument<Boolean>("isOngoing") ?: true
 
                         showCustomDistanceNotification(
                             name1 = name1,
@@ -342,15 +343,28 @@ class MainActivity : FlutterActivity() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "Status Pasangan (Live)"
-            val descriptionText = "Menampilkan jarak dan hari bersama pasangan di bilah notifikasi HP"
-            val importance = NotificationManager.IMPORTANCE_LOW
-            val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, name, importance).apply {
-                description = descriptionText
-                setShowBadge(false)
-            }
             val notificationManager: NotificationManager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Hapus kanal lama berprioritas rendah agar notifikasi tidak lagi masuk ke "Senyap"
+            try {
+                notificationManager.deleteNotificationChannel(LEGACY_NOTIFICATION_CHANNEL_ID)
+            } catch (_: Exception) {}
+
+            val name = "Status Jarak Pasangan (Aktif)"
+            val descriptionText = "Selalu menampilkan jarak dan hari bersama pasangan di bagian atas bilah notifikasi (tanpa bunyi berulang)"
+            // IMPORTANCE_DEFAULT menempatkan notifikasi di bagian atas aktif (bukan mode Senyap),
+            // dengan sound=null agar pembaruan jarak tidak berisik setiap beberapa menit.
+            val channel = NotificationChannel(
+                NOTIFICATION_CHANNEL_ID,
+                name,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = descriptionText
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
             notificationManager.createNotificationChannel(channel)
         }
     }
@@ -412,9 +426,18 @@ class MainActivity : FlutterActivity() {
             .setCustomContentView(remoteViews)
             .setCustomBigContentView(remoteViews)
             .setContentIntent(pendingIntent)
-            .setOngoing(isOngoing)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setShowWhen(false)
+
+        if (!isOngoing) {
+            // Tetap jaga notifikasi jarak selalu tersemat di atas sesuai preferensi pengguna
+            builder.setOngoing(true)
+        }
 
         notificationManager.notify(NOTIFICATION_ID, builder.build())
     }

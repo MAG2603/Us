@@ -111,7 +111,7 @@ class LocalReminderService {
     bool isConnected = true,
     bool isMale1 = true,
     bool? isMale2,
-    bool isOngoing = false,
+    bool isOngoing = true,
   }) async {
     final effectiveIsMale2 = isMale2 ?? !isMale1;
 
@@ -285,6 +285,51 @@ class LocalReminderService {
       SafeLogger.warn(
         'Notifications',
         'Gagal menampilkan notifikasi geofence: $e',
+      );
+    }
+  }
+
+  /// Menampilkan notifikasi aktivitas pasangan (sedang di jalan, tabungan masuk/keluar,
+  /// sapaan kangen/mood, atau hari penting baru) dengan bunyi & getar (Importance.high).
+  static Future<void> showPartnerActivityNotification({
+    required int id,
+    required String title,
+    required String body,
+    String subText = 'Us • Pasangan',
+  }) async {
+    await initialize();
+    if (!_initialized) return;
+    try {
+      final androidDetails = AndroidNotificationDetails(
+        _kGeofenceChannelId,
+        _kGeofenceChannelName,
+        channelDescription: _kGeofenceChannelDesc,
+        importance: Importance.high,
+        priority: Priority.high,
+        showWhen: true,
+        enableVibration: true,
+        playSound: true,
+        subText: subText,
+        icon: '@mipmap/ic_launcher',
+      );
+      const iosDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      );
+      await _plugin.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
+          android: androidDetails,
+          iOS: iosDetails,
+        ),
+      );
+    } catch (e) {
+      SafeLogger.warn(
+        'Notifications',
+        'Gagal menampilkan notifikasi aktivitas pasangan: $e',
       );
     }
   }
