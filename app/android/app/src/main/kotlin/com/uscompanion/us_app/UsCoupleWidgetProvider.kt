@@ -10,8 +10,9 @@ import android.os.Build
 import android.widget.RemoteViews
 
 /**
- * Widget 1 (Fixed 4x1): "Us — Jarak & Status" bergaya peta pastel Love8
- * dengan foto profil asli pasangan, titik status buka HP, lokasi, baterai, dan pil jarak.
+ * Widget 1 (Fixed 4x2): "Us — Lokasi Pasangan" bergaya peta bersih persis referensi Love8:
+ * Ikon rumah/lokasi + nama tempat di kiri atas, pil baterai putih bersih di kiri bawah,
+ * dan foto profil asli pasangan di kanan atas halo radar + pil ungu status layar/waktu.
  */
 class UsCoupleWidgetProvider : AppWidgetProvider() {
 
@@ -66,44 +67,48 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             val name2 = (prefs.getString(KEY_WIDGET_NAME_2, "Pasangan") ?: "Pasangan")
                 .split(" ").firstOrNull()?.takeIf { it.isNotBlank() } ?: "Pasangan"
             val isMale1 = prefs.getBoolean(KEY_WIDGET_IS_MALE_1, true)
-            val place = (prefs.getString(KEY_WIDGET_PARTNER_PLACE, "Menunggu lokasi") ?: "Menunggu lokasi")
+            val rawPlace = (prefs.getString(KEY_WIDGET_PARTNER_PLACE, "Menunggu lokasi") ?: "Menunggu lokasi")
                 .replace("📍 ", "")
-            val distance = prefs.getString(KEY_WIDGET_DISTANCE, "—") ?: "—"
+                .trim()
             val battery = prefs.getString(KEY_WIDGET_BATTERY, "—")?.ifBlank { "—" } ?: "—"
             val updated = prefs.getString(KEY_WIDGET_UPDATED, "Sinkron")?.ifBlank { "Sinkron" } ?: "Sinkron"
             val screenLabel = prefs.getString(KEY_WIDGET_SCREEN_LABEL, "") ?: ""
             val isScreenOn = prefs.getBoolean(KEY_WIDGET_SCREEN_ON, false)
 
+            val lowerPlace = rawPlace.lowercase()
+            val isHomeLike = lowerPlace.contains("rumah") ||
+                    lowerPlace.contains("kost") ||
+                    lowerPlace.contains("kos") ||
+                    lowerPlace.contains("home")
+
             val badgeText = when {
                 isScreenOn -> "Buka HP"
-                screenLabel.contains("mnt") -> screenLabel.substringAfter("• ").trim()
-                screenLabel.contains("jam") -> screenLabel.substringAfter("• ").trim()
-                updated.isNotBlank() && updated != "Sinkron" -> updated
+                screenLabel.contains("mnt") -> screenLabel.substringAfter("• ").replace(" lalu", "").trim()
+                screenLabel.contains("jam") -> screenLabel.substringAfter("• ").replace(" lalu", "").trim()
+                updated.isNotBlank() && updated != "Sinkron" -> updated.replace(" lalu", "").trim()
                 else -> "Aktif"
             }
 
             val mapBg = UsWidgetRenderer.renderMapBackground()
+            val placeIcon = UsWidgetRenderer.renderPlaceBadgeIcon(isHomeLike = isHomeLike)
             val partnerAvatar = UsWidgetRenderer.loadCircularAvatar(
                 context = context,
                 slot = 2,
                 initial = name2,
                 isMale = !isMale1,
-                sizePx = 168,
-                borderPx = 8f,
+                sizePx = 176,
+                borderPx = 9f,
                 showDot = screenLabel.isNotBlank(),
                 dotOnline = isScreenOn
             )
 
             return RemoteViews(context.packageName, R.layout.us_couple_widget).apply {
                 setImageViewBitmap(R.id.widget_bg_image, mapBg)
+                setImageViewBitmap(R.id.widget_place_icon, placeIcon)
                 setImageViewBitmap(R.id.widget_partner_avatar, partnerAvatar)
-                setTextViewText(R.id.widget_partner_place, "📍 $place")
+                setTextViewText(R.id.widget_partner_place, rawPlace)
                 setTextViewText(R.id.widget_status_line, badgeText)
                 setTextViewText(R.id.widget_battery_pill, "🔋 $battery")
-                setTextViewText(
-                    R.id.widget_distance,
-                    if (distance == "—") "Us" else distance
-                )
                 setOnClickPendingIntent(R.id.us_widget_root, launchPendingIntent(context))
             }
         }

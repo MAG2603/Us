@@ -6,10 +6,12 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -19,10 +21,11 @@ import java.io.FileOutputStream
 import kotlin.math.min
 
 /**
- * Renderer bitmap tajam untuk 3 Widget Layar Utama Android bergaya Love8:
- * - Foto profil asli pasangan dipotong bulat rapi dengan bingkai putih (tanpa maskot aneh),
- *   dengan fallback inisial pastel yang bersih jika belum memasang foto.
- * - Background kartu pastel lembut & aksen peta vektor halus untuk widget lokasi/jarak.
+ * Renderer bitmap tajam untuk 4 Widget Layar Utama Android bergaya Love8:
+ * 1. Lokasi Pasangan (peta minimalis bergaya referensi dengan sungai biru, taman mint, jalan emas, & halo GPS)
+ * 2. Distance (kartu krem-mint pastel dengan jalur putus-putus, 2 pin tetes air, hati vektor, & foto bergaya stiker)
+ * 3. Special Day (kartu kotak senja pastel lembut dengan angka hari besar & 2 foto profil)
+ * 4. Pesan & Mood (kartu kotak lavender-pink lembut untuk sapaan/status singkat)
  */
 object UsWidgetRenderer {
     private const val AVATAR_FILE_1 = "us_widget_avatar_1.png"
@@ -56,7 +59,7 @@ object UsWidgetRenderer {
             }
             val bytes = Base64.decode(base64Part, Base64.DEFAULT)
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
-            val square = centerCropSquare(decoded, 180)
+            val square = centerCropSquare(decoded, 200)
             FileOutputStream(outFile).use { fos ->
                 square.compress(Bitmap.CompressFormat.PNG, 95, fos)
             }
@@ -71,15 +74,33 @@ object UsWidgetRenderer {
         slot: Int,
         initial: String,
         isMale: Boolean,
-        sizePx: Int = 144,
-        borderPx: Float = 7f,
+        sizePx: Int = 160,
+        borderPx: Float = 8f,
+        darkOutline: Boolean = false,
         showDot: Boolean = false,
         dotOnline: Boolean = false
     ): Bitmap {
+        val pad = 8f
         val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val radius = sizePx / 2f
-        val innerRadius = radius - borderPx
+        val cx = sizePx / 2f
+        val cy = sizePx / 2f
+        val outerR = (sizePx / 2f) - pad
+        val innerR = outerR - borderPx
+
+        // Soft drop shadow
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x260F172A
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cx, cy + 4f, outerR, shadowPaint)
+
+        // Crisp white ring
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cx, cy, outerR, borderPaint)
 
         val file = File(context.filesDir, if (slot == 1) AVATAR_FILE_1 else AVATAR_FILE_2)
         val source = if (file.exists()) {
@@ -92,63 +113,221 @@ object UsWidgetRenderer {
             null
         }
 
-        // White border ring
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-        }
-        canvas.drawCircle(radius, radius, radius - 1f, borderPaint)
-
         if (source != null) {
-            val scaled = centerCropSquare(source, (innerRadius * 2f).toInt().coerceAtLeast(16))
+            val diam = (innerR * 2f).toInt().coerceAtLeast(16)
+            val scaled = centerCropSquare(source, diam)
             val shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             val m = Matrix()
-            m.setTranslate(borderPx, borderPx)
+            m.setTranslate(cx - innerR, cy - innerR)
             shader.setLocalMatrix(m)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
-            canvas.drawCircle(radius, radius, innerRadius, paint)
+            canvas.drawCircle(cx, cy, innerR, paint)
             if (source != scaled) source.recycle()
             scaled.recycle()
         } else {
             val grad = if (isMale) {
-                LinearGradient(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), 0xFF3B82F6.toInt(), 0xFF2563EB.toInt(), Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), 0xFF60A5FA.toInt(), 0xFF2563EB.toInt(), Shader.TileMode.CLAMP)
             } else {
                 LinearGradient(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), 0xFFF472B6.toInt(), 0xFFEC4899.toInt(), Shader.TileMode.CLAMP)
             }
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = grad }
-            canvas.drawCircle(radius, radius, innerRadius, bgPaint)
+            canvas.drawCircle(cx, cy, innerR, bgPaint)
 
             val letter = initial.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "♥"
             val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = sizePx * 0.42f
+                textSize = innerR * 0.88f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
-            val y = radius - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(letter, radius, y, textPaint)
+            val y = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(letter, cx, y, textPaint)
+        }
+
+        if (darkOutline) {
+            val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF1F2937.toInt()
+                style = Paint.Style.STROKE
+                strokeWidth = 3.5f
+            }
+            canvas.drawCircle(cx, cy, outerR, outlinePaint)
         }
 
         if (showDot) {
-            val dotR = sizePx * 0.14f
-            val dotCx = sizePx - dotR - 2f
-            val dotCy = sizePx - dotR - 2f
+            val dotR = sizePx * 0.11f
+            val dotCx = cx + outerR * 0.72f
+            val dotCy = cy - outerR * 0.65f
             val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
             canvas.drawCircle(dotCx, dotCy, dotR + 3.5f, ringPaint)
             val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (dotOnline) 0xFF16A34A.toInt() else 0xFF94A3B8.toInt()
+                color = if (dotOnline) 0xFF22C55E.toInt() else 0xFF94A3B8.toInt()
             }
             canvas.drawCircle(dotCx, dotCy, dotR, dotPaint)
         }
         return out
     }
 
-    /** Background kartu Distance (krem-mint pastel dengan jalur putus-putus & 2 pin) ala referensi */
-    fun renderDistanceCardBackground(widthPx: Int = 660, heightPx: Int = 300): Bitmap {
+    /** Ikon rumah/lokasi kecil bergaya Love8 di kiri atas widget Lokasi */
+    fun renderPlaceBadgeIcon(isHomeLike: Boolean = true, sizePx: Int = 80): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val cx = sizePx / 2f
+        val cy = sizePx / 2f
+
+        // Soft circular shadow plate
+        val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDDF1F5F9.toInt() }
+        canvas.drawCircle(cx, cy, sizePx * 0.44f, plate)
+
+        if (isHomeLike) {
+            // Cute miniature house (coral roof + clean white body + blue door)
+            val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(
+                RectF(sizePx * 0.25f, sizePx * 0.44f, sizePx * 0.75f, sizePx * 0.78f),
+                6f, 6f, body
+            )
+            val door = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF93C5FD.toInt() }
+            canvas.drawRoundRect(
+                RectF(sizePx * 0.43f, sizePx * 0.56f, sizePx * 0.57f, sizePx * 0.78f),
+                4f, 4f, door
+            )
+            val roof = Path().apply {
+                moveTo(cx, sizePx * 0.20f)
+                lineTo(sizePx * 0.82f, sizePx * 0.48f)
+                lineTo(sizePx * 0.18f, sizePx * 0.48f)
+                close()
+            }
+            val roofPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEF6C57.toInt() }
+            canvas.drawPath(roof, roofPaint)
+        } else {
+            // Crisp pink location teardrop pin
+            val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEC4899.toInt() }
+            drawTeardropPin(canvas, cx, sizePx * 0.50f, sizePx * 0.28f, pinPaint, Color.WHITE)
+        }
+        return bmp
+    }
+
+    /** Background peta minimalis bersih ala referensi "Location" Love8 */
+    fun renderMapBackground(widthPx: Int = 680, heightPx: Int = 310): Bitmap {
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
-        val corner = 52f
+        val corner = 54f
+
+        val clipPath = Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clipPath)
+
+        // 1. Clean pale urban map base
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF3F6F9.toInt() }
+        canvas.drawRect(rect, basePaint)
+
+        // 2. Soft sky-blue river/water shape on the left (persis referensi!)
+        val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC7E2F7.toInt() }
+        val waterPath = Path().apply {
+            moveTo(0f, heightPx * 0.18f)
+            quadTo(widthPx * 0.18f, heightPx * 0.48f, widthPx * 0.25f, heightPx.toFloat())
+            lineTo(0f, heightPx.toFloat())
+            close()
+        }
+        canvas.drawPath(waterPath, waterPaint)
+
+        // 3. Soft mint-green park zone across top-center & top-right (persis referensi!)
+        val parkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD4EED8.toInt() }
+        val parkPath = Path().apply {
+            moveTo(widthPx * 0.24f, 0f)
+            lineTo(widthPx.toFloat(), 0f)
+            lineTo(widthPx.toFloat(), heightPx * 0.34f)
+            quadTo(widthPx * 0.65f, heightPx * 0.55f, widthPx * 0.44f, heightPx * 0.92f)
+            quadTo(widthPx * 0.32f, heightPx * 0.46f, widthPx * 0.24f, 0f)
+            close()
+        }
+        canvas.drawPath(parkPath, parkPaint)
+
+        // 4. Clean white secondary street grid on right/bottom-right
+        val streetOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE2E8F0.toInt()
+            strokeWidth = 13f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val streetFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            strokeWidth = 9f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val streets = listOf(
+            floatArrayOf(widthPx * 0.46f, heightPx * 0.72f, widthPx.toFloat(), heightPx * 0.40f),
+            floatArrayOf(widthPx * 0.58f, heightPx.toFloat(), widthPx * 0.98f, heightPx * 0.70f),
+            floatArrayOf(widthPx * 0.72f, heightPx * 0.36f, widthPx * 0.88f, heightPx.toFloat()),
+            floatArrayOf(widthPx * 0.08f, heightPx * 0.22f, widthPx * 0.36f, heightPx * 0.14f)
+        )
+        for (s in streets) {
+            canvas.drawLine(s[0], s[1], s[2], s[3], streetOutline)
+            canvas.drawLine(s[0], s[1], s[2], s[3], streetFill)
+        }
+
+        // 5. Golden-yellow double-lane curving highway (ikonik seperti referensi!)
+        val highwayPath = Path().apply {
+            moveTo(widthPx * 0.23f, -12f)
+            cubicTo(
+                widthPx * 0.28f, heightPx * 0.38f,
+                widthPx * 0.38f, heightPx * 0.68f,
+                widthPx * 0.50f, heightPx + 14f
+            )
+        }
+        val hwOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFEBC567.toInt()
+            strokeWidth = 30f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val hwInner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFEEBA8.toInt()
+            strokeWidth = 22f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val hwDivider = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xAAEBC567.toInt()
+            strokeWidth = 3f
+            style = Paint.Style.STROKE
+        }
+        canvas.drawPath(highwayPath, hwOuter)
+        canvas.drawPath(highwayPath, hwInner)
+        canvas.drawPath(highwayPath, hwDivider)
+
+        // 6. Soft translucent blue GPS radar halo behind the right-side partner avatar
+        val haloCx = widthPx * 0.74f
+        val haloCy = heightPx * 0.52f
+        val haloOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                haloCx, haloCy, heightPx * 0.42f,
+                intArrayOf(0x4580B3EC.toInt(), 0x2680B3EC.toInt(), 0x0080B3EC.toInt()),
+                floatArrayOf(0f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(haloCx, haloCy, heightPx * 0.42f, haloOuter)
+
+        canvas.restore()
+
+        // Crisp subtle border
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFDCE5F0.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(RectF(1.5f, 1.5f, widthPx - 1.5f, heightPx - 1.5f), corner, corner, strokePaint)
+        return bmp
+    }
+
+    /** Background kartu Distance (krem-mint pastel dengan jalur putus-putus, 2 pin tetes air, & hati vektor) */
+    fun renderDistanceCardBackground(widthPx: Int = 680, heightPx: Int = 310): Bitmap {
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
+        val corner = 54f
 
         val clipPath = Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) }
         canvas.save()
@@ -157,63 +336,55 @@ object UsWidgetRenderer {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
-                intArrayOf(0xFFFEF9C3.toInt(), 0xFFFFFBEB.toInt(), 0xFFECFDF5.toInt()),
-                floatArrayOf(0f, 0.5f, 1f),
+                intArrayOf(0xFFFEFCE8.toInt(), 0xFFFEF9C3.toInt(), 0xFFECFDF5.toInt()),
+                floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
         canvas.drawRect(rect, bg)
 
-        // Subtle curved hill band
-        val hillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF.toInt() }
-        val hill = Path().apply {
-            moveTo(0f, heightPx * 0.62f)
-            quadTo(widthPx * 0.5f, heightPx * 0.42f, widthPx.toFloat(), heightPx * 0.66f)
-            lineTo(widthPx.toFloat(), heightPx.toFloat())
-            lineTo(0f, heightPx.toFloat())
-            close()
-        }
-        canvas.drawPath(hill, hillPaint)
+        // Soft mint hills at bottom corners
+        val hillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x88D9F99D.toInt() }
+        canvas.drawCircle(widthPx * 0.14f, heightPx * 1.12f, heightPx * 0.56f, hillPaint)
+        canvas.drawCircle(widthPx * 0.86f, heightPx * 1.15f, heightPx * 0.56f, hillPaint)
 
-        // Dotted coral arc between two pin positions
-        val x1 = widthPx * 0.34f
-        val x2 = widthPx * 0.66f
-        val yBase = heightPx * 0.38f
+        // Subtle curved cream road arc in middle
+        val roadBand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xAAFFFFFF.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 56f
+            strokeCap = Paint.Cap.ROUND
+        }
+        val hillArc = Path().apply {
+            moveTo(widthPx * 0.16f, heightPx * 0.72f)
+            quadTo(widthPx * 0.5f, heightPx * 0.34f, widthPx * 0.84f, heightPx * 0.72f)
+        }
+        canvas.drawPath(hillArc, roadBand)
+
+        // Dotted coral path between the 2 teardrop pins
+        val x1 = widthPx * 0.345f
+        val x2 = widthPx * 0.655f
+        val yPinTip = heightPx * 0.44f
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFB7185.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = 6f
+            strokeWidth = 6.5f
             strokeCap = Paint.Cap.ROUND
-            pathEffect = android.graphics.DashPathEffect(floatArrayOf(12f, 14f), 0f)
+            pathEffect = DashPathEffect(floatArrayOf(10f, 14f), 0f)
         }
-        val arcPath = Path().apply {
-            moveTo(x1, yBase)
-            quadTo(widthPx * 0.5f, heightPx * 0.25f, x2, yBase)
+        val dashArc = Path().apply {
+            moveTo(x1 + 14f, yPinTip)
+            quadTo(widthPx * 0.5f, yPinTip - 18f, x2 - 14f, yPinTip)
         }
-        canvas.drawPath(arcPath, dashPaint)
+        canvas.drawPath(dashArc, dashPaint)
 
-        // Left blue pin dot
-        drawMiniPin(canvas, x1, yBase, 0xFF2563EB.toInt())
-        // Right pink pin dot
-        drawMiniPin(canvas, x2, yBase, 0xFFEC4899.toInt())
+        // 2 crisp teardrop pins (blue left, coral-pink right)
+        val whiteFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        drawTeardropPin(canvas, x1, yPinTip - 16f, 20f, whiteFill, 0xFF38BDF8.toInt(), darkBorder = true)
+        drawTeardropPin(canvas, x2, yPinTip - 16f, 20f, whiteFill, 0xFFFB7185.toInt(), darkBorder = true)
 
-        // Tiny center heart badge
-        val heartBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFB7185.toInt() }
-        val heartStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF1F2937.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-        }
-        val hx = widthPx * 0.5f
-        val hy = heightPx * 0.22f
-        canvas.drawCircle(hx, hy, 24f, heartBg)
-        canvas.drawCircle(hx, hy, 24f, heartStroke)
-        val heartText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 26f
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("♥", hx, hy - (heartText.descent() + heartText.ascent()) / 2f, heartText)
+        // Cute coral vector heart centered above arc
+        drawVectorHeart(canvas, widthPx * 0.5f, heightPx * 0.21f, 34f)
 
         canvas.restore()
 
@@ -226,38 +397,41 @@ object UsWidgetRenderer {
         return bmp
     }
 
-    private fun drawMiniPin(canvas: Canvas, cx: Float, cy: Float, innerColor: Int) {
-        val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF1E293B.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-        }
-        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = innerColor }
-        canvas.drawCircle(cx, cy, 16f, outer)
-        canvas.drawCircle(cx, cy, 16f, border)
-        canvas.drawCircle(cx, cy, 8f, inner)
-    }
-
-    /** Background kartu Message (lavender → pink gradient) ala referensi */
-    fun renderMessageBackground(sizePx: Int = 360): Bitmap {
+    /** Background kartu Message (silky periwinkle-lavender -> blush-pink) ala referensi */
+    fun renderMessageBackground(sizePx: Int = 380): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val rect = RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat())
-        val corner = 60f
+        val corner = 66f
+
+        val clipPath = Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clipPath)
 
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 0f, sizePx.toFloat(), sizePx.toFloat(),
-                intArrayOf(0xFFA78BFA.toInt(), 0xFFC084FC.toInt(), 0xFFF9A8D4.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
+                0f, 0f, sizePx * 0.35f, sizePx.toFloat(),
+                intArrayOf(0xFFB5A8F8.toInt(), 0xFFDABAF6.toInt(), 0xFFF3BBD9.toInt(), 0xFFC5B8FA.toInt()),
+                floatArrayOf(0f, 0.38f, 0.70f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(rect, corner, corner, bg)
+        canvas.drawRect(rect, bg)
+
+        // Soft radiant glow in center
+        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                sizePx * 0.5f, sizePx * 0.45f, sizePx * 0.55f,
+                intArrayOf(0x30FFFFFF, 0x00FFFFFF),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(rect, glow)
+        canvas.restore()
 
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x44FFFFFF.toInt()
+            color = 0x4DFFFFFF.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 3f
         }
@@ -265,154 +439,109 @@ object UsWidgetRenderer {
         return bmp
     }
 
-    /** Background peta pastel ala widget Location/Distance Love8 */
-    fun renderMapBackground(widthPx: Int = 660, heightPx: Int = 300): Bitmap {
-        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+    /** Background senja hangat & romantis untuk widget kotak Special Day (2x2) ala referensi */
+    fun renderSquareBackground(sizePx: Int = 380): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
-        val corner = 46f
+        val rect = RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat())
+        val corner = 66f
 
         val clipPath = Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) }
         canvas.save()
         canvas.clipPath(clipPath)
 
-        // Base map sea/land tint
-        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val sky = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
-                0xFFEEF5F9.toInt(), 0xFFE6F1EC.toInt(), Shader.TileMode.CLAMP
+                0f, 0f, 0f, sizePx.toFloat(),
+                intArrayOf(
+                    0xFF475A8C.toInt(),
+                    0xFF8B79AD.toInt(),
+                    0xFFE7A9B8.toInt(),
+                    0xFF6B5377.toInt(),
+                    0xFF342C47.toInt()
+                ),
+                floatArrayOf(0f, 0.30f, 0.56f, 0.78f, 1f),
+                Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRect(rect, basePaint)
+        canvas.drawRect(rect, sky)
 
-        // Soft green park blobs
-        val parkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD8EFD6.toInt() }
-        canvas.drawCircle(widthPx * 0.18f, heightPx * 0.25f, heightPx * 0.58f, parkPaint)
-        canvas.drawCircle(widthPx * 0.88f, heightPx * 0.78f, heightPx * 0.65f, parkPaint)
-
-        // Subtle secondary white roads
-        val minorRoad = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x99FFFFFF.toInt()
-            strokeWidth = 10f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawLine(0f, heightPx * 0.72f, widthPx * 0.55f, heightPx * 0.15f, minorRoad)
-        canvas.drawLine(widthPx * 0.48f, heightPx.toFloat(), widthPx * 0.92f, 0f, minorRoad)
-
-        // Warm pastel main road (seperti peta Love8)
-        val mainRoadBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF5D89B.toInt()
-            strokeWidth = 24f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        val mainRoadFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFCEBC3.toInt()
-            strokeWidth = 18f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        val roadPath = Path().apply {
-            moveTo(widthPx * 0.24f, -10f)
-            quadTo(widthPx * 0.34f, heightPx * 0.55f, widthPx * 0.62f, heightPx + 12f)
-        }
-        canvas.drawPath(roadPath, mainRoadBorder)
-        canvas.drawPath(roadPath, mainRoadFill)
-
-        // Subtle blush readability veil on right/center
-        val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, widthPx.toFloat(), 0f,
-                0x22FFFFFF.toInt(), 0x55FFF5FA.toInt(), Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(rect, veilPaint)
-        canvas.restore()
-
-        // Crisp border
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFDCE6F2.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-        }
-        canvas.drawRoundRect(RectF(1.5f, 1.5f, widthPx - 1.5f, heightPx - 1.5f), corner, corner, strokePaint)
-        return bmp
-    }
-
-    /** Background pastel lavender-pink ala widget Special days Love8 */
-    fun renderLoveDaysBackground(widthPx: Int = 660, heightPx: Int = 220): Bitmap {
-        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
-        val corner = 46f
-
-        val clipPath = Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
-                intArrayOf(0xFFF6ECFF.toInt(), 0xFFFDE7F3.toInt(), 0xFFFCE4EC.toInt()),
+        // Warm sunset glow behind the big days counter
+        val sunGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                sizePx * 0.5f, sizePx * 0.52f, sizePx * 0.48f,
+                intArrayOf(0x66FDE68A.toInt(), 0x22FBCFE8.toInt(), 0x00FFFFFF),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRect(rect, bg)
+        canvas.drawRect(rect, sunGlow)
 
-        // Soft translucent circles / heart halo on the right
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF.toInt() }
-        canvas.drawCircle(widthPx * 0.78f, heightPx * 0.50f, heightPx * 0.62f, glow)
-        val glowStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x44EC4899.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 5f
+        // Subtle horizon hill silhouette at bottom so white names have crisp contrast
+        val horizon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x661E1B2E }
+        val hillPath = Path().apply {
+            moveTo(0f, sizePx * 0.74f)
+            quadTo(sizePx * 0.5f, sizePx * 0.67f, sizePx.toFloat(), sizePx * 0.74f)
+            lineTo(sizePx.toFloat(), sizePx.toFloat())
+            lineTo(0f, sizePx.toFloat())
+            close()
         }
-        canvas.drawCircle(widthPx * 0.78f, heightPx * 0.50f, heightPx * 0.50f, glowStroke)
+        canvas.drawPath(hillPath, horizon)
+
         canvas.restore()
 
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF5D0FE.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-        }
-        canvas.drawRoundRect(RectF(1.5f, 1.5f, widthPx - 1.5f, heightPx - 1.5f), corner, corner, border)
-        return bmp
-    }
-
-    /** Background pastel lembut untuk widget kotak 2x2 */
-    fun renderSquareBackground(sizePx: Int = 360): Bitmap {
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val rect = RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat())
-        val corner = 54f
-
-        val clipPath = Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, sizePx.toFloat(), sizePx.toFloat(),
-                intArrayOf(0xFFFFEFF6.toInt(), 0xFFF4F6FF.toInt(), 0xFFFFEBF4.toInt()),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(rect, bg)
-
-        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF.toInt() }
-        canvas.drawCircle(sizePx * 0.5f, sizePx * 0.36f, sizePx * 0.36f, halo)
-        canvas.restore()
-
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFBCFE8.toInt()
+            color = 0x33FFFFFF.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 3f
         }
         canvas.drawRoundRect(RectF(1.5f, 1.5f, sizePx - 1.5f, sizePx - 1.5f), corner, corner, border)
         return bmp
+    }
+
+    private fun drawTeardropPin(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        fillPaint: Paint,
+        innerDotColor: Int,
+        darkBorder: Boolean = false
+    ) {
+        val path = Path().apply {
+            moveTo(cx, cy + r * 1.35f)
+            cubicTo(cx - r * 1.1f, cy + r * 0.45f, cx - r, cy - r * 0.75f, cx, cy - r)
+            cubicTo(cx + r, cy - r * 0.75f, cx + r * 1.1f, cy + r * 0.45f, cx, cy + r * 1.35f)
+            close()
+        }
+        canvas.drawPath(path, fillPaint)
+        if (darkBorder) {
+            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF1F2937.toInt()
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+            }
+            canvas.drawPath(path, border)
+        }
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = innerDotColor }
+        canvas.drawCircle(cx, cy - r * 0.1f, r * 0.42f, dot)
+    }
+
+    private fun drawVectorHeart(canvas: Canvas, cx: Float, cy: Float, size: Float) {
+        val path = Path().apply {
+            moveTo(cx, cy + size * 0.65f)
+            cubicTo(cx - size * 1.15f, cy + size * 0.05f, cx - size * 0.95f, cy - size * 0.85f, cx, cy - size * 0.25f)
+            cubicTo(cx + size * 0.95f, cy - size * 0.85f, cx + size * 1.15f, cy + size * 0.05f, cx, cy + size * 0.65f)
+            close()
+        }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFB7185.toInt() }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF1F2937.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f
+        }
+        canvas.drawPath(path, fill)
+        canvas.drawPath(path, stroke)
     }
 
     private fun centerCropSquare(src: Bitmap, size: Int): Bitmap {

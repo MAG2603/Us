@@ -46,16 +46,18 @@ class UsLoveDaysWidgetProvider : AppWidgetProvider() {
                 slot = 1,
                 initial = name1,
                 isMale = isMale1,
-                sizePx = 156,
-                borderPx = 8f
+                sizePx = 160,
+                borderPx = 8f,
+                darkOutline = true
             )
             val avatar2 = UsWidgetRenderer.loadCircularAvatar(
                 context = context,
                 slot = 2,
                 initial = name2,
                 isMale = !isMale1,
-                sizePx = 156,
-                borderPx = 8f
+                sizePx = 160,
+                borderPx = 8f,
+                darkOutline = true
             )
 
             return RemoteViews(context.packageName, R.layout.us_love_days_widget).apply {

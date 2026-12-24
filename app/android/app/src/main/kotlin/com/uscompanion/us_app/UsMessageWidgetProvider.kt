@@ -7,8 +7,8 @@ import android.content.Context
 import android.widget.RemoteViews
 
 /**
- * Widget 4 (Fixed 2x2): "Us — Pesan & Mood" bergaya lavender-pink Love8
- * yang menampilkan sapaan "Kangen" / status singkat terbaru pasangan.
+ * Widget 4 (Fixed 2x2): "Us — Pesan & Mood" bergaya lavender-pink lembut.
+ * Saat belum ada pesan/sapaan baru, tampil bersih sebagai status menunggu (tanpa pesan dummy).
  */
 class UsMessageWidgetProvider : AppWidgetProvider() {
 
@@ -34,16 +34,23 @@ class UsMessageWidgetProvider : AppWidgetProvider() {
                 UsPersistentLocationService.PREFS_NAME,
                 Context.MODE_PRIVATE
             )
-            val msg = prefs.getString(KEY_WIDGET_MOOD_MESSAGE, null)?.takeIf { it.isNotBlank() }
-                ?: "Kangen kamu, semangat hari ini ya!"
-            val sender = prefs.getString(KEY_WIDGET_MOOD_SENDER, null)?.takeIf { it.isNotBlank() }
-                ?: (prefs.getString(UsCoupleWidgetProvider.KEY_WIDGET_NAME_2, "Us") ?: "Us")
+            val rawMsg = prefs.getString(KEY_WIDGET_MOOD_MESSAGE, null)?.trim()
+            val rawSender = prefs.getString(KEY_WIDGET_MOOD_SENDER, null)?.trim()
+            val hasMessage = !rawMsg.isNullOrEmpty()
 
             val bg = UsWidgetRenderer.renderMessageBackground()
             return RemoteViews(context.packageName, R.layout.us_message_widget).apply {
                 setImageViewBitmap(R.id.widget_msg_bg, bg)
-                setTextViewText(R.id.widget_msg_text, msg)
-                setTextViewText(R.id.widget_msg_sender, "— $sender")
+                if (hasMessage) {
+                    setTextViewText(R.id.widget_msg_text, rawMsg)
+                    setTextViewText(
+                        R.id.widget_msg_sender,
+                        if (!rawSender.isNullOrEmpty()) "— $rawSender" else ""
+                    )
+                } else {
+                    setTextViewText(R.id.widget_msg_text, "Belum ada sapaan")
+                    setTextViewText(R.id.widget_msg_sender, "Menunggu status singkat...")
+                }
                 setOnClickPendingIntent(
                     R.id.us_message_root,
                     UsCoupleWidgetProvider.launchPendingIntent(context)
