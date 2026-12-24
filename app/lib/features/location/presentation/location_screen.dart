@@ -501,11 +501,15 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
       );
       _locRepo.syncHomeWidgetData(
         coupleNames: '${user.displayName} & $partnerName',
+        name1: user.displayName,
+        name2: partnerName,
+        isMale1: isUserMale,
         daysTogether: '$daysTogether Hari',
         partnerPlace: currentLocationDetail ?? partnerPlace,
         distanceText: currentDistanceText,
-        batteryText: partnerBatteryText != '—' ? partnerBatteryText : '',
-        updatedText: updatedText != '—' ? updatedText : '',
+        batteryText: partnerBatteryText != '—' ? partnerBatteryText : '—',
+        updatedText: updatedText != '—' ? updatedText : 'Sinkron',
+        subtitleText: isTogether ? 'Sedang berdua 💕' : 'Jarak kita berdua',
       );
     }
 

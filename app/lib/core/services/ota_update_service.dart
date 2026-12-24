@@ -41,8 +41,8 @@ class OtaReleaseInfo {
 /// - Memicu Native Android Package Installer (`FileProvider`) untuk melakukan **In-Place Update (Timpa Langsung)**
 ///   tanpa menghapus aplikasi lama, tanpa kehilangan sesi login, dan tanpa mereset izin lokasi.
 class OtaUpdateService {
-  static const String currentVersionName = '1.0.16';
-  static const int currentBuildNumber = 17;
+  static const String currentVersionName = '1.0.17';
+  static const int currentBuildNumber = 18;
   static const String currentFullVersion = '$currentVersionName+$currentBuildNumber';
   static const String githubOwner = 'MAG2603';
   static const String githubRepo = 'Us';
@@ -97,19 +97,26 @@ class OtaUpdateService {
       }
     }
 
-    String downloadUrl = githubLatestApkDownloadUrl;
+    String? downloadUrl;
     final assets = json['assets'];
     if (assets is List) {
       for (final item in assets) {
         if (item is Map) {
           final browserUrl = (item['browser_download_url'] as String? ?? '').trim();
           final assetName = (item['name'] as String? ?? '').toLowerCase();
-          if (browserUrl.isNotEmpty && assetName.endsWith('.apk')) {
+          final state = (item['state'] as String? ?? 'uploaded').toLowerCase();
+          if (browserUrl.isNotEmpty &&
+              assetName.endsWith('.apk') &&
+              state == 'uploaded') {
             downloadUrl = browserUrl;
             break;
           }
         }
       }
+    }
+    // Jangan pernah menawarkan rilis yang aset APK-nya belum selesai terunggah
+    if (downloadUrl == null || downloadUrl.isEmpty) {
+      return null;
     }
 
     final publishedStr = json['published_at'] as String?;
@@ -132,6 +139,7 @@ class OtaUpdateService {
     try {
       final req = await client.getUrl(Uri.parse(githubLatestReleaseApiUrl));
       req.headers.set('Accept', 'application/vnd.github+json');
+      req.headers.set('Cache-Control', 'no-cache');
       req.headers.set('User-Agent', 'UsApp-OTA-Updater/1.0 ($githubOwner/$githubRepo)');
       final res = await req.close();
       if (res.statusCode != HttpStatus.ok) return null;
@@ -294,7 +302,18 @@ class OtaUpdateService {
       );
     }
 
-    final directUrl = normalizeDirectDownloadUrl(apkUrl);
+    var effectiveUrl = apkUrl;
+    // Selalu cek ulang rilis terbaru dari GitHub tepat sebelum mengunduh
+    // agar perangkat tidak mengunduh URL versi lama yang sempat tersimpan di memori.
+    if (effectiveUrl.contains('github.com/$githubOwner/$githubRepo/')) {
+      final freshLatest = await fetchGitHubLatestRelease();
+      if (freshLatest != null &&
+          freshLatest.isNewerThan(currentBuildNumber, currentVersionName)) {
+        effectiveUrl = freshLatest.apkDownloadUrl;
+      }
+    }
+
+    final directUrl = normalizeDirectDownloadUrl(effectiveUrl);
     if (directUrl.isEmpty) {
       throw ArgumentError('URL pembaruan APK kosong.');
     }

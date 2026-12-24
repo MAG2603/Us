@@ -974,18 +974,26 @@ class LocationRepository {
     required String daysTogether,
     required String partnerPlace,
     required String distanceText,
+    String name1 = '',
+    String name2 = '',
+    bool isMale1 = true,
     String batteryText = '',
     String updatedText = '',
+    String subtitleText = '',
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
       await _nativeChannel.invokeMethod('updateCoupleWidget', {
         'coupleNames': coupleNames,
+        'name1': name1,
+        'name2': name2,
+        'isMale1': isMale1,
         'daysTogether': daysTogether,
         'partnerPlace': partnerPlace,
         'distanceText': distanceText,
         'batteryText': batteryText,
         'updatedText': updatedText,
+        'subtitleText': subtitleText,
       });
     } catch (_) {}
   }

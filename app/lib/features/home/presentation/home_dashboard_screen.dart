@@ -344,6 +344,25 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
       isMale2: !effectiveUser.isMale,
       isOngoing: true,
     );
+    _locRepo.syncHomeWidgetData(
+      coupleNames: '${effectiveUser.displayName} & $partnerName',
+      name1: effectiveUser.displayName,
+      name2: partnerName,
+      isMale1: effectiveUser.isMale,
+      daysTogether: '$daysTogether Hari',
+      partnerPlace: partnerPlaceLabel != 'Menunggu pembaruan lokasi' &&
+              partnerPlaceLabel != 'Menunggu pasangan terhubung'
+          ? partnerPlaceLabel
+          : 'Menunggu lokasi',
+      distanceText: distanceMeters != null
+          ? (distanceMeters < 1000
+              ? '${distanceMeters.round()} m'
+              : '${(distanceMeters / 1000).toStringAsFixed(1)} km')
+          : '—',
+      batteryText: partnerBatteryText,
+      updatedText: partnerUpdateLabel != '—' ? partnerUpdateLabel : 'Sinkron',
+      subtitleText: isTogether ? 'Sedang berdua 💕' : 'Jarak kita berdua',
+    );
 
     // Evaluasi Notifikasi Geofence Transisi (Sampai / Meninggalkan Kost, Kampus, dll)
     final pUid = effectiveCouple.partnerUidOf(effectiveUser.uid);
