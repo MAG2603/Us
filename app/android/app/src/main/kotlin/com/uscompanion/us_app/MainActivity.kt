@@ -181,6 +181,7 @@ class MainActivity : FlutterActivity() {
                             val coupleId = call.argument<String>("coupleId") ?: ""
                             val sharingEnabled = call.argument<Boolean>("sharingEnabled") ?: true
                             val history24hEnabled = call.argument<Boolean>("history24hEnabled") ?: true
+                            val shareScreenStatus = call.argument<Boolean>("shareScreenStatus") ?: true
                             val placesJson = call.argument<String>("placesJson")
 
                             val prefs = getSharedPreferences(
@@ -192,6 +193,7 @@ class MainActivity : FlutterActivity() {
                                 .putString(UsPersistentLocationService.KEY_COUPLE_ID, coupleId)
                                 .putBoolean(UsPersistentLocationService.KEY_SHARING_ENABLED, sharingEnabled)
                                 .putBoolean(UsPersistentLocationService.KEY_HISTORY_24H_ENABLED, history24hEnabled)
+                                .putBoolean(UsPersistentLocationService.KEY_SHARE_SCREEN_STATUS, shareScreenStatus)
                             if (placesJson != null) {
                                 editor.putString(UsPersistentLocationService.KEY_PLACES_JSON, placesJson)
                             }

@@ -871,6 +871,63 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                       ),
                     ],
                   ),
+                  Builder(
+                    builder: (context) {
+                      final screenStatus =
+                          ref.watch(partnerScreenStatusStreamProvider).value;
+                      if (screenStatus == null) return const SizedBox.shrink();
+                      final isOn = screenStatus.isScreenOn &&
+                          DateTime.now()
+                                  .difference(screenStatus.updatedAt)
+                                  .inMinutes <
+                              20;
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isOn
+                                    ? const Color(0xFFDCFCE7)
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: isOn
+                                          ? const Color(0xFF16A34A)
+                                          : const Color(0xFF94A3B8),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    screenStatus.formatLabel(),
+                                    style: TextStyle(
+                                      color: isOn
+                                          ? const Color(0xFF15803D)
+                                          : UsColors.textSecondary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 15),
 
                   // 3 Pil Status: Baterai | Jaringan | Update

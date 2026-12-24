@@ -13,6 +13,7 @@ import '../../../core/widgets/ota_update_banner.dart';
 import '../../../core/widgets/us_widgets.dart';
 import '../../auth/data/auth_and_couple_repository.dart';
 import '../../auth/domain/user_and_couple_models.dart';
+import '../../couple/data/couple_status_service.dart';
 import '../../couple/presentation/restore_couple_banner.dart';
 import '../../location/data/location_repository.dart';
 import '../../location/domain/location_models.dart';
@@ -39,6 +40,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _surpriseMode = false;
   bool _history24h = true;
+  bool _shareScreenStatus = true;
   bool _importantDateReminder = true;
   bool _geofenceAlerts = true;
 
@@ -48,6 +50,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final locRepo = ref.read(locationRepositoryProvider);
     _surpriseMode = locRepo.isSurpriseModeEnabled;
     _history24h = locRepo.isHistory24hEnabled;
+    _shareScreenStatus = locRepo.isShareScreenStatusEnabled;
     _geofenceAlerts = locRepo.isGeofenceAlertsEnabled;
   }
 
@@ -448,6 +451,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       await ref
                           .read(locationRepositoryProvider)
                           .setHistory24hEnabled(val);
+                    },
+                  ),
+                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  _buildSwitchRow(
+                    icon: Icons.phone_android_rounded,
+                    iconBg: UsColors.pinkSurface,
+                    iconColor: UsColors.primaryPink,
+                    title: 'Status layar HP',
+                    subtitle: 'Tampilkan saat buka HP / terkunci',
+                    value: _shareScreenStatus,
+                    activeColor: UsColors.primaryPink,
+                    onChanged: (val) async {
+                      setState(() => _shareScreenStatus = val);
+                      await ref
+                          .read(locationRepositoryProvider)
+                          .setShareScreenStatusEnabled(val);
+                      if (couple != null) {
+                        await ref
+                            .read(coupleStatusServiceProvider)
+                            .setLocalScreenState(
+                              coupleId: couple.coupleId,
+                              uid: user.uid,
+                              state: val ? 'ON' : 'HIDDEN',
+                            );
+                      }
                     },
                   ),
                 ],

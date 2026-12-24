@@ -3,11 +3,13 @@ package com.uscompanion.us_app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -63,6 +65,9 @@ class UsPersistentLocationService : Service() {
         const val KEY_COUPLE_ID = "couple_id"
         const val KEY_SHARING_ENABLED = "sharing_enabled"
         const val KEY_HISTORY_24H_ENABLED = "history_24h_enabled"
+        const val KEY_SHARE_SCREEN_STATUS = "share_screen_status"
+        const val KEY_LAST_SCREEN_STATE = "last_screen_state"
+        const val KEY_LAST_SCREEN_PUSH_MS = "last_screen_push_ms"
         const val KEY_PLACES_JSON = "places_json"
         const val KEY_LAST_LAT = "last_lat"
         const val KEY_LAST_LNG = "last_lng"
@@ -223,6 +228,23 @@ class UsPersistentLocationService : Service() {
     private var pingListener: ListenerRegistration? = null
     private var watchedPingUid: String? = null
     private var isNetworkCallbackRegistered = false
+    private var isScreenReceiverRegistered = false
+
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                Intent.ACTION_USER_PRESENT -> publishScreenState(isUnlocked = true)
+                Intent.ACTION_SCREEN_ON -> {
+                    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                    if (km?.isKeyguardLocked == false) {
+                        publishScreenState(isUnlocked = true)
+                    }
+                }
+                Intent.ACTION_SCREEN_OFF -> publishScreenState(isUnlocked = false)
+            }
+        }
+    }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -277,6 +299,7 @@ class UsPersistentLocationService : Service() {
         promoteToForeground()
         acquireLocks()
         registerNetworkReconnectSensor()
+        registerScreenStateReceiver()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -289,6 +312,7 @@ class UsPersistentLocationService : Service() {
         promoteToForeground()
         acquireLocks()
         registerNetworkReconnectSensor()
+        registerScreenStateReceiver()
         ensureFusedLocationUpdates()
         ensurePingListener()
         scheduleWatchdogAlarm(this, WATCHDOG_INTERVAL_MS)
@@ -299,6 +323,11 @@ class UsPersistentLocationService : Service() {
         val force = intent?.action == ACTION_FORCE_SYNC
         flushOfflineStayHistoryQueue()
         syncCurrentLocationAndTelemetry(forcePublish = force)
+        // Sinkronkan status layar saat ini sekali ketika layanan aktif
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isUnlocked = (pm?.isInteractive == true) && (km?.isKeyguardLocked == false)
+        publishScreenState(isUnlocked = isUnlocked, force = false)
 
         return START_STICKY
     }
@@ -314,6 +343,7 @@ class UsPersistentLocationService : Service() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(periodicHeartbeatRunnable)
         unregisterNetworkReconnectSensor()
+        unregisterScreenStateReceiver()
         stopFusedLocationUpdates()
         pingListener?.remove()
         pingListener = null
@@ -860,6 +890,82 @@ class UsPersistentLocationService : Service() {
             cm?.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {}
         isNetworkCallbackRegistered = false
+    }
+
+    private fun registerScreenStateReceiver() {
+        if (isScreenReceiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            registerReceiver(screenStateReceiver, filter)
+            isScreenReceiverRegistered = true
+        } catch (_: Exception) {}
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        if (!isScreenReceiverRegistered) return
+        try {
+            unregisterReceiver(screenStateReceiver)
+        } catch (_: Exception) {}
+        isScreenReceiverRegistered = false
+    }
+
+    private fun publishScreenState(isUnlocked: Boolean, force: Boolean = false) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_SHARE_SCREEN_STATUS, true)) return
+        val uid = prefs.getString(KEY_UID, null) ?: return
+        val coupleId = prefs.getString(KEY_COUPLE_ID, null) ?: return
+        if (uid.isBlank() || coupleId.isBlank()) return
+
+        val authUid = try { FirebaseAuth.getInstance().currentUser?.uid } catch (_: Exception) { null }
+        if (authUid == null || authUid != uid) return
+
+        val nextState = if (isUnlocked) "ON" else "OFF"
+        val prevState = prefs.getString(KEY_LAST_SCREEN_STATE, null)
+        val lastPushMs = prefs.getLong(KEY_LAST_SCREEN_PUSH_MS, 0L)
+        val nowMs = System.currentTimeMillis()
+        if (!force && prevState == nextState && (nowMs - lastPushMs) < 10_000L) {
+            return
+        }
+
+        prefs.edit()
+            .putString(KEY_LAST_SCREEN_STATE, nextState)
+            .putLong(KEY_LAST_SCREEN_PUSH_MS, nowMs)
+            .apply()
+
+        val cal = java.util.Calendar.getInstance()
+        val dateIso = String.format(
+            java.util.Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+        val docId = "__screen_$uid"
+        val payload = hashMapOf<String, Any?>(
+            "dateId" to docId,
+            "title" to "SCREEN:$nextState",
+            "date" to dateIso,
+            "category" to "custom",
+            "note" to nowMs.toString(),
+            "createdByUid" to uid,
+            "isRecurringYearly" to false,
+            "isArchived" to true,
+            "reminderDaysBefore" to emptyList<Int>(),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        try {
+            FirebaseFirestore.getInstance()
+                .collection("couples")
+                .document(coupleId)
+                .collection("importantDates")
+                .document(docId)
+                .set(payload)
+        } catch (_: Exception) {}
     }
 
     /**

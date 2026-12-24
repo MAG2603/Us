@@ -1370,6 +1370,56 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                                       ),
                                     ],
                                   ),
+                                  Builder(
+                                    builder: (context) {
+                                      final screenStatus = ref
+                                          .watch(
+                                            partnerScreenStatusStreamProvider,
+                                          )
+                                          .value;
+                                      if (screenStatus == null) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      final isOn = screenStatus.isScreenOn &&
+                                          DateTime.now()
+                                                  .difference(
+                                                    screenStatus.updatedAt,
+                                                  )
+                                                  .inMinutes <
+                                              20;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(top: 3),
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 6.5,
+                                              height: 6.5,
+                                              decoration: BoxDecoration(
+                                                color: isOn
+                                                    ? const Color(0xFF16A34A)
+                                                    : const Color(0xFF94A3B8),
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Flexible(
+                                              child: Text(
+                                                screenStatus.formatLabel(),
+                                                style: TextStyle(
+                                                  color: isOn
+                                                      ? const Color(0xFF15803D)
+                                                      : UsColors.textMuted,
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 ],
                               ),
                             ),

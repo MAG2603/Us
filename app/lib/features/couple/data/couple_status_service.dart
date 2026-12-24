@@ -54,6 +54,64 @@ class CoupleMoodStatus {
   }
 }
 
+/// Status aktif layar HP pasangan (Layar terbuka / terkunci), tanpa melacak aplikasi apa pun.
+/// Disimpan sebagai dokumen arsip di `couples/{coupleId}/importantDates/__screen_{uid}`
+/// (`isArchived: true`) agar tersembunyi dari Kalender dan mematuhi aturan Firestore.
+class PartnerScreenStatus {
+  final String uid;
+  final bool isScreenOn;
+  final DateTime updatedAt;
+
+  const PartnerScreenStatus({
+    required this.uid,
+    required this.isScreenOn,
+    required this.updatedAt,
+  });
+
+  String formatLabel({DateTime? now}) {
+    final ref = now ?? DateTime.now();
+    final diff = ref.difference(updatedAt);
+    if (isScreenOn) {
+      // Bila sudah lebih dari 20 menit tidak ada event OFF (mis. offline), tandai terakhir aktif
+      if (diff.inMinutes >= 20) {
+        return 'Aktif ${diff.inMinutes < 60 ? '${diff.inMinutes} mnt' : '${diff.inHours} jam'} lalu';
+      }
+      return 'Buka HP';
+    }
+    if (diff.inMinutes < 1) return 'Layar terkunci • Baru saja';
+    if (diff.inMinutes < 60) return 'Layar terkunci • ${diff.inMinutes} mnt lalu';
+    if (diff.inHours < 24) return 'Layar terkunci • ${diff.inHours} jam lalu';
+    return 'Layar terkunci • ${diff.inDays} hr lalu';
+  }
+
+  static PartnerScreenStatus? parseFromData(
+    String targetUid,
+    Map<String, dynamic>? data,
+  ) {
+    if (data == null) return null;
+    final rawTitle = (data['title'] as String? ?? '').trim();
+    if (rawTitle == 'SCREEN:HIDDEN') return null;
+    if (rawTitle != 'SCREEN:ON' && rawTitle != 'SCREEN:OFF') return null;
+
+    DateTime updated = DateTime.now();
+    final rawNote = (data['note'] as String? ?? '').trim();
+    final ms = int.tryParse(rawNote);
+    if (ms != null && ms > 0) {
+      updated = DateTime.fromMillisecondsSinceEpoch(ms);
+    } else {
+      final ts = data['updatedAt'] ?? data['createdAt'];
+      if (ts is Timestamp) {
+        updated = ts.toDate();
+      }
+    }
+    return PartnerScreenStatus(
+      uid: targetUid,
+      isScreenOn: rawTitle == 'SCREEN:ON',
+      updatedAt: updated,
+    );
+  }
+}
+
 class CoupleStatusService {
   final bool isFirebaseAvailable;
   final SharedPreferences _prefs;
@@ -80,6 +138,57 @@ class CoupleStatusService {
   FirebaseFirestore get _firestore => FirebaseFirestore.instance;
 
   static String docIdFor(String uid) => '__status_$uid';
+  static String screenDocIdFor(String uid) => '__screen_$uid';
+
+  Stream<PartnerScreenStatus?> watchScreenStatus({
+    required String? coupleId,
+    required String? targetUid,
+  }) {
+    if (coupleId == null ||
+        coupleId.isEmpty ||
+        targetUid == null ||
+        targetUid.isEmpty) {
+      return Stream.value(null);
+    }
+    if (!isFirebaseAvailable) return Stream.value(null);
+    return _firestore
+        .collection('couples')
+        .doc(coupleId)
+        .collection('importantDates')
+        .doc(screenDocIdFor(targetUid))
+        .snapshots()
+        .map((snap) => PartnerScreenStatus.parseFromData(targetUid, snap.data()))
+        .handleError((_) {});
+  }
+
+  Future<void> setLocalScreenState({
+    required String coupleId,
+    required String uid,
+    required String state, // 'ON', 'OFF', atau 'HIDDEN'
+  }) async {
+    if (!isFirebaseAvailable || coupleId.isEmpty || uid.isEmpty) return;
+    final now = DateTime.now();
+    final dateIso =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    await _firestore
+        .collection('couples')
+        .doc(coupleId)
+        .collection('importantDates')
+        .doc(screenDocIdFor(uid))
+        .set({
+          'dateId': screenDocIdFor(uid),
+          'title': 'SCREEN:$state',
+          'date': dateIso,
+          'category': 'custom',
+          'note': '${now.millisecondsSinceEpoch}',
+          'createdByUid': uid,
+          'isRecurringYearly': false,
+          'isArchived': true,
+          'reminderDaysBefore': const <int>[],
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+  }
 
   String _localKey(String coupleId, String uid) =>
       '$_kLocalPrefix${coupleId}_$uid';
@@ -244,5 +353,18 @@ final myMoodStatusStreamProvider = StreamProvider<CoupleMoodStatus?>((ref) {
   return service.watchStatus(
     coupleId: couple?.coupleId,
     targetUid: user?.uid,
+  );
+});
+
+final partnerScreenStatusStreamProvider =
+    StreamProvider<PartnerScreenStatus?>((ref) {
+  final user = ref.watch(currentUserStreamProvider).value;
+  final couple = ref.watch(activeCoupleStreamProvider).value;
+  final partnerUid =
+      (user != null && couple != null) ? couple.partnerUidOf(user.uid) : null;
+  final service = ref.watch(coupleStatusServiceProvider);
+  return service.watchScreenStatus(
+    coupleId: couple?.coupleId,
+    targetUid: partnerUid,
   );
 });

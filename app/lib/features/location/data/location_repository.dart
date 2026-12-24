@@ -877,6 +877,24 @@ class LocationRepository {
   /// agar pelacakan lokasi, heartbeat, dan respons ping tetap jalan 24/7 meskipun aplikasi ditutup semalaman.
   static const _kSurpriseModeKey = 'us_surprise_mode_enabled';
   static const _kHistory24hEnabledKey = 'us_history_24h_enabled';
+  static const _kShareScreenStatusKey = 'us_share_screen_status';
+
+  bool get isShareScreenStatusEnabled =>
+      _prefs.getBool(_kShareScreenStatusKey) ?? true;
+
+  Future<void> setShareScreenStatusEnabled(bool enabled) async {
+    await _prefs.setBool(_kShareScreenStatusKey, enabled);
+    final uid = _activeTrackingUid;
+    final coupleId = _activeTrackingCoupleId;
+    if (uid != null && uid.isNotEmpty) {
+      final settings = getUserSettingsSync(uid);
+      await _syncNativeTrackingConfig(
+        uid: uid,
+        coupleId: coupleId ?? settings.coupleId ?? '',
+        sharingEnabled: settings.sharingEnabled,
+      );
+    }
+  }
 
   bool get isSurpriseModeEnabled => _prefs.getBool(_kSurpriseModeKey) ?? false;
 
@@ -992,6 +1010,7 @@ class LocationRepository {
         'coupleId': coupleId,
         'sharingEnabled': sharingEnabled,
         'history24hEnabled': isHistory24hEnabled,
+        'shareScreenStatus': isShareScreenStatusEnabled,
         'placesJson': jsonEncode(placesList),
       });
     } catch (_) {}
