@@ -100,11 +100,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Widget Layar Utama Android (3 Pilihan Fixed-Size bergaya Love8) -->
+        <!-- Widget Layar Utama Android (4 Pilihan Fixed-Size bergaya Love8) -->
         <receiver
             android:name=".UsCoupleWidgetProvider"
             android:exported="true"
-            android:label="Us — Jarak &amp; Status">
+            android:label="Us — Lokasi Pasangan">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -115,7 +115,7 @@
         <receiver
             android:name=".UsLoveDaysWidgetProvider"
             android:exported="true"
-            android:label="Us — Love Days">
+            android:label="Us — Distance (Jarak)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -126,13 +126,24 @@
         <receiver
             android:name=".UsSquareWidgetProvider"
             android:exported="true"
-            android:label="Us — Foto Berdua (Kotak)">
+            android:label="Us — Special Day (Kotak)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/us_square_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".UsMessageWidgetProvider"
+            android:exported="true"
+            android:label="Us — Pesan &amp; Mood (Kotak)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/us_message_widget_info" />
         </receiver>
     </application>
     <!-- Required to query activities that can process text, see:

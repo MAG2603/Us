@@ -275,6 +275,8 @@ class MainActivity : FlutterActivity() {
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_SUBTITLE, call.argument<String>("subtitleText") ?: "")
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_SCREEN_LABEL, call.argument<String>("screenLabel") ?: "")
                                 .putBoolean(UsCoupleWidgetProvider.KEY_WIDGET_SCREEN_ON, call.argument<Boolean>("isScreenOn") ?: false)
+                                .putString(UsMessageWidgetProvider.KEY_WIDGET_MOOD_MESSAGE, call.argument<String>("moodMessage") ?: "")
+                                .putString(UsMessageWidgetProvider.KEY_WIDGET_MOOD_SENDER, call.argument<String>("moodSender") ?: "")
                                 .apply()
                             UsCoupleWidgetProvider.updateAll(this)
                             result.success(true)

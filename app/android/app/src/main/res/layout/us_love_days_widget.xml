@@ -16,71 +16,93 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingLeft="18dp"
-        android:paddingRight="16dp">
+        android:paddingTop="12dp"
+        android:paddingRight="18dp"
+        android:paddingBottom="10dp">
 
-        <!-- Kiri: Love days + Angka Besar -->
+        <!-- Kiri: Foto Saya -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="68dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:gravity="center_horizontal"
             android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="♥ Love days"
-                android:textColor="#FF9D174D"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="bottom"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/widget_love_days_number"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0"
-                    android:textColor="#FF831843"
-                    android:textSize="30sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="5dp"
-                    android:layout_marginBottom="4dp"
-                    android:text="hari"
-                    android:textColor="#FFBE185D"
-                    android:textSize="14sp"
-                    android:textStyle="italic|bold" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Kanan: 2 Foto Profil Asli Bertumpuk -->
-        <RelativeLayout
-            android:layout_width="96dp"
-            android:layout_height="56dp">
 
             <ImageView
                 android:id="@+id/widget_love_avatar_1"
-                android:layout_width="54dp"
-                android:layout_height="54dp"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
+                android:layout_width="62dp"
+                android:layout_height="62dp"
                 android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/widget_love_name_1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="Affan"
+                android:textColor="#FF1E293B"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Tengah: Angka Jarak Besar di Bawah Jalur Putus-Putus -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginBottom="4dp"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_love_distance_big"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="—"
+                android:textColor="#FF1E293B"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_love_days_number"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0 hari bersama"
+                android:textColor="#FF64748B"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Kanan: Foto Pasangan -->
+        <LinearLayout
+            android:layout_width="68dp"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
 
             <ImageView
                 android:id="@+id/widget_love_avatar_2"
-                android:layout_width="54dp"
-                android:layout_height="54dp"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
+                android:layout_width="62dp"
+                android:layout_height="62dp"
                 android:scaleType="fitCenter" />
-        </RelativeLayout>
+
+            <TextView
+                android:id="@+id/widget_love_name_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="Desy"
+                android:textColor="#FF1E293B"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

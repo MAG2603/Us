@@ -345,6 +345,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
       isOngoing: true,
     );
     final wScreen = ref.read(partnerScreenStatusStreamProvider).value;
+    final wMood = ref.read(partnerMoodStatusStreamProvider).value;
     _locRepo.syncHomeWidgetData(
       coupleNames: '${effectiveUser.displayName} & $partnerName',
       name1: effectiveUser.displayName,
@@ -369,6 +370,8 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
       isScreenOn: wScreen != null &&
           wScreen.isScreenOn &&
           DateTime.now().difference(wScreen.updatedAt).inMinutes < 20,
+      moodMessage: (wMood != null && wMood.isFresh) ? wMood.message : '',
+      moodSender: (wMood != null && wMood.isFresh) ? partnerName : '',
     );
 
     // Evaluasi Notifikasi Geofence Transisi (Sampai / Meninggalkan Kost, Kampus, dll)

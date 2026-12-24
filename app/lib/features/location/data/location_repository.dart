@@ -984,6 +984,8 @@ class LocationRepository {
     String? avatar2,
     String screenLabel = '',
     bool isScreenOn = false,
+    String moodMessage = '',
+    String moodSender = '',
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
@@ -1002,6 +1004,8 @@ class LocationRepository {
         'avatar2': avatar2 ?? '',
         'screenLabel': screenLabel,
         'isScreenOn': isScreenOn,
+        'moodMessage': moodMessage,
+        'moodSender': moodSender,
       });
     } catch (_) {}
   }

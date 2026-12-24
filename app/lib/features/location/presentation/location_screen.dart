@@ -500,6 +500,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         isOngoing: true,
       );
       final wScreen = ref.read(partnerScreenStatusStreamProvider).value;
+      final wMood = ref.read(partnerMoodStatusStreamProvider).value;
       _locRepo.syncHomeWidgetData(
         coupleNames: '${user.displayName} & $partnerName',
         name1: user.displayName,
@@ -517,6 +518,8 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         isScreenOn: wScreen != null &&
             wScreen.isScreenOn &&
             DateTime.now().difference(wScreen.updatedAt).inMinutes < 20,
+        moodMessage: (wMood != null && wMood.isFresh) ? wMood.message : '',
+        moodSender: (wMood != null && wMood.isFresh) ? partnerName : '',
       );
     }
 

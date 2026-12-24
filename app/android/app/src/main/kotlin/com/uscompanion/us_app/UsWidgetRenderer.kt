@@ -143,8 +143,130 @@ object UsWidgetRenderer {
         return out
     }
 
+    /** Background kartu Distance (krem-mint pastel dengan jalur putus-putus & 2 pin) ala referensi */
+    fun renderDistanceCardBackground(widthPx: Int = 660, heightPx: Int = 300): Bitmap {
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
+        val corner = 52f
+
+        val clipPath = Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clipPath)
+
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
+                intArrayOf(0xFFFEF9C3.toInt(), 0xFFFFFBEB.toInt(), 0xFFECFDF5.toInt()),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(rect, bg)
+
+        // Subtle curved hill band
+        val hillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF.toInt() }
+        val hill = Path().apply {
+            moveTo(0f, heightPx * 0.62f)
+            quadTo(widthPx * 0.5f, heightPx * 0.42f, widthPx.toFloat(), heightPx * 0.66f)
+            lineTo(widthPx.toFloat(), heightPx.toFloat())
+            lineTo(0f, heightPx.toFloat())
+            close()
+        }
+        canvas.drawPath(hill, hillPaint)
+
+        // Dotted coral arc between two pin positions
+        val x1 = widthPx * 0.34f
+        val x2 = widthPx * 0.66f
+        val yBase = heightPx * 0.38f
+        val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFB7185.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+            strokeCap = Paint.Cap.ROUND
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(12f, 14f), 0f)
+        }
+        val arcPath = Path().apply {
+            moveTo(x1, yBase)
+            quadTo(widthPx * 0.5f, heightPx * 0.25f, x2, yBase)
+        }
+        canvas.drawPath(arcPath, dashPaint)
+
+        // Left blue pin dot
+        drawMiniPin(canvas, x1, yBase, 0xFF2563EB.toInt())
+        // Right pink pin dot
+        drawMiniPin(canvas, x2, yBase, 0xFFEC4899.toInt())
+
+        // Tiny center heart badge
+        val heartBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFB7185.toInt() }
+        val heartStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF1F2937.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        val hx = widthPx * 0.5f
+        val hy = heightPx * 0.22f
+        canvas.drawCircle(hx, hy, 24f, heartBg)
+        canvas.drawCircle(hx, hy, 24f, heartStroke)
+        val heartText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 26f
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("♥", hx, hy - (heartText.descent() + heartText.ascent()) / 2f, heartText)
+
+        canvas.restore()
+
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFDE68A.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(RectF(1.5f, 1.5f, widthPx - 1.5f, heightPx - 1.5f), corner, corner, border)
+        return bmp
+    }
+
+    private fun drawMiniPin(canvas: Canvas, cx: Float, cy: Float, innerColor: Int) {
+        val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF1E293B.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = innerColor }
+        canvas.drawCircle(cx, cy, 16f, outer)
+        canvas.drawCircle(cx, cy, 16f, border)
+        canvas.drawCircle(cx, cy, 8f, inner)
+    }
+
+    /** Background kartu Message (lavender → pink gradient) ala referensi */
+    fun renderMessageBackground(sizePx: Int = 360): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val rect = RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat())
+        val corner = 60f
+
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, sizePx.toFloat(), sizePx.toFloat(),
+                intArrayOf(0xFFA78BFA.toInt(), 0xFFC084FC.toInt(), 0xFFF9A8D4.toInt()),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(rect, corner, corner, bg)
+
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x44FFFFFF.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(RectF(1.5f, 1.5f, sizePx - 1.5f, sizePx - 1.5f), corner, corner, border)
+        return bmp
+    }
+
     /** Background peta pastel ala widget Location/Distance Love8 */
-    fun renderMapBackground(widthPx: Int = 660, heightPx: Int = 220): Bitmap {
+    fun renderMapBackground(widthPx: Int = 660, heightPx: Int = 300): Bitmap {
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())

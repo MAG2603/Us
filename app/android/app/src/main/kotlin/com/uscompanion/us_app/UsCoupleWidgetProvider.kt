@@ -33,6 +33,7 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             updateProvider(context)
             UsLoveDaysWidgetProvider.updateProvider(context)
             UsSquareWidgetProvider.updateProvider(context)
+            UsMessageWidgetProvider.updateProvider(context)
         }
 
         fun updateProvider(context: Context) {
@@ -73,10 +74,13 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             val screenLabel = prefs.getString(KEY_WIDGET_SCREEN_LABEL, "") ?: ""
             val isScreenOn = prefs.getBoolean(KEY_WIDGET_SCREEN_ON, false)
 
-            val statusParts = mutableListOf<String>()
-            if (screenLabel.isNotBlank()) statusParts.add(screenLabel)
-            if (updated.isNotBlank()) statusParts.add(updated)
-            val statusLine = if (statusParts.isEmpty()) "Sinkronisasi aktif" else statusParts.joinToString(" • ")
+            val badgeText = when {
+                isScreenOn -> "Buka HP"
+                screenLabel.contains("mnt") -> screenLabel.substringAfter("• ").trim()
+                screenLabel.contains("jam") -> screenLabel.substringAfter("• ").trim()
+                updated.isNotBlank() && updated != "Sinkron" -> updated
+                else -> "Aktif"
+            }
 
             val mapBg = UsWidgetRenderer.renderMapBackground()
             val partnerAvatar = UsWidgetRenderer.loadCircularAvatar(
@@ -84,8 +88,8 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
                 slot = 2,
                 initial = name2,
                 isMale = !isMale1,
-                sizePx = 144,
-                borderPx = 7f,
+                sizePx = 168,
+                borderPx = 8f,
                 showDot = screenLabel.isNotBlank(),
                 dotOnline = isScreenOn
             )
@@ -93,8 +97,8 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             return RemoteViews(context.packageName, R.layout.us_couple_widget).apply {
                 setImageViewBitmap(R.id.widget_bg_image, mapBg)
                 setImageViewBitmap(R.id.widget_partner_avatar, partnerAvatar)
-                setTextViewText(R.id.widget_partner_place, place)
-                setTextViewText(R.id.widget_status_line, statusLine)
+                setTextViewText(R.id.widget_partner_place, "📍 $place")
+                setTextViewText(R.id.widget_status_line, badgeText)
                 setTextViewText(R.id.widget_battery_pill, "🔋 $battery")
                 setTextViewText(
                     R.id.widget_distance,
