@@ -980,6 +980,10 @@ class LocationRepository {
     String batteryText = '',
     String updatedText = '',
     String subtitleText = '',
+    String? avatar1,
+    String? avatar2,
+    String screenLabel = '',
+    bool isScreenOn = false,
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
@@ -994,6 +998,10 @@ class LocationRepository {
         'batteryText': batteryText,
         'updatedText': updatedText,
         'subtitleText': subtitleText,
+        'avatar1': avatar1 ?? '',
+        'avatar2': avatar2 ?? '',
+        'screenLabel': screenLabel,
+        'isScreenOn': isScreenOn,
       });
     } catch (_) {}
   }

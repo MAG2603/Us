@@ -344,6 +344,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
       isMale2: !effectiveUser.isMale,
       isOngoing: true,
     );
+    final wScreen = ref.read(partnerScreenStatusStreamProvider).value;
     _locRepo.syncHomeWidgetData(
       coupleNames: '${effectiveUser.displayName} & $partnerName',
       name1: effectiveUser.displayName,
@@ -362,6 +363,12 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
       batteryText: partnerBatteryText,
       updatedText: partnerUpdateLabel != '—' ? partnerUpdateLabel : 'Sinkron',
       subtitleText: isTogether ? 'Sedang berdua 💕' : 'Jarak kita berdua',
+      avatar1: effectiveUser.avatarUrl,
+      avatar2: effectiveCouple.partnerAvatarOf(effectiveUser.uid),
+      screenLabel: wScreen?.formatLabel() ?? '',
+      isScreenOn: wScreen != null &&
+          wScreen.isScreenOn &&
+          DateTime.now().difference(wScreen.updatedAt).inMinutes < 20,
     );
 
     // Evaluasi Notifikasi Geofence Transisi (Sampai / Meninggalkan Kost, Kampus, dll)

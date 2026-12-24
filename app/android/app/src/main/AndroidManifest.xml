@@ -100,17 +100,39 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Widget Layar Utama Android (Home Screen Widget) pasangan -->
+        <!-- Widget Layar Utama Android (3 Pilihan Fixed-Size bergaya Love8) -->
         <receiver
             android:name=".UsCoupleWidgetProvider"
             android:exported="true"
-            android:label="Us — Ringkasan Pasangan">
+            android:label="Us — Jarak &amp; Status">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/us_couple_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".UsLoveDaysWidgetProvider"
+            android:exported="true"
+            android:label="Us — Love Days">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/us_love_days_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".UsSquareWidgetProvider"
+            android:exported="true"
+            android:label="Us — Foto Berdua (Kotak)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/us_square_widget_info" />
         </receiver>
     </application>
     <!-- Required to query activities that can process text, see:

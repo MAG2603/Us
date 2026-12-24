@@ -499,6 +499,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         isMale2: !isUserMale,
         isOngoing: true,
       );
+      final wScreen = ref.read(partnerScreenStatusStreamProvider).value;
       _locRepo.syncHomeWidgetData(
         coupleNames: '${user.displayName} & $partnerName',
         name1: user.displayName,
@@ -510,6 +511,12 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         batteryText: partnerBatteryText != '—' ? partnerBatteryText : '—',
         updatedText: updatedText != '—' ? updatedText : 'Sinkron',
         subtitleText: isTogether ? 'Sedang berdua 💕' : 'Jarak kita berdua',
+        avatar1: user.avatarUrl,
+        avatar2: couple.partnerAvatarOf(user.uid),
+        screenLabel: wScreen?.formatLabel() ?? '',
+        isScreenOn: wScreen != null &&
+            wScreen.isScreenOn &&
+            DateTime.now().difference(wScreen.updatedAt).inMinutes < 20,
       );
     }
 

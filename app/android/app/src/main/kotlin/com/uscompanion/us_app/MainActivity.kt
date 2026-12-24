@@ -256,6 +256,8 @@ class MainActivity : FlutterActivity() {
                     }
                     "updateCoupleWidget" -> {
                         try {
+                            UsWidgetRenderer.saveAvatarIfChanged(this, 1, call.argument<String>("avatar1"))
+                            UsWidgetRenderer.saveAvatarIfChanged(this, 2, call.argument<String>("avatar2"))
                             val prefs = getSharedPreferences(
                                 UsPersistentLocationService.PREFS_NAME,
                                 Context.MODE_PRIVATE
@@ -271,6 +273,8 @@ class MainActivity : FlutterActivity() {
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_BATTERY, call.argument<String>("batteryText") ?: "—")
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_UPDATED, call.argument<String>("updatedText") ?: "Sinkron")
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_SUBTITLE, call.argument<String>("subtitleText") ?: "")
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_SCREEN_LABEL, call.argument<String>("screenLabel") ?: "")
+                                .putBoolean(UsCoupleWidgetProvider.KEY_WIDGET_SCREEN_ON, call.argument<Boolean>("isScreenOn") ?: false)
                                 .apply()
                             UsCoupleWidgetProvider.updateAll(this)
                             result.success(true)

@@ -10,9 +10,8 @@ import android.os.Build
 import android.widget.RemoteViews
 
 /**
- * Widget layar utama Android (Home Screen Widget) bergaya Love8:
- * Pita gradien Biru-Ungu-Pink, sepasang maskot avatar (`Affan` & `Desy`),
- * pil lama bersama, jarak utama, dan 3 kartu bento (Lokasi, Baterai, Update).
+ * Widget 1 (Fixed 4x1): "Us — Jarak & Status" bergaya peta pastel Love8
+ * dengan foto profil asli pasangan, titik status buka HP, lokasi, baterai, dan pil jarak.
  */
 class UsCoupleWidgetProvider : AppWidgetProvider() {
 
@@ -27,8 +26,16 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
         const val KEY_WIDGET_BATTERY = "widget_battery"
         const val KEY_WIDGET_UPDATED = "widget_updated"
         const val KEY_WIDGET_SUBTITLE = "widget_subtitle"
+        const val KEY_WIDGET_SCREEN_LABEL = "widget_screen_label"
+        const val KEY_WIDGET_SCREEN_ON = "widget_screen_on"
 
         fun updateAll(context: Context) {
+            updateProvider(context)
+            UsLoveDaysWidgetProvider.updateProvider(context)
+            UsSquareWidgetProvider.updateProvider(context)
+        }
+
+        fun updateProvider(context: Context) {
             try {
                 val manager = AppWidgetManager.getInstance(context)
                 val component = ComponentName(context, UsCoupleWidgetProvider::class.java)
@@ -41,60 +48,59 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             } catch (_: Exception) {}
         }
 
-        private fun buildViews(context: Context): RemoteViews {
-            val prefs = context.getSharedPreferences(
-                UsPersistentLocationService.PREFS_NAME,
-                Context.MODE_PRIVATE
-            )
-            val fallbackNames = (prefs.getString(KEY_WIDGET_COUPLE_NAMES, "Affan & Desy") ?: "Affan & Desy")
-                .split("&")
-                .map { it.trim() }
-            val name1 = (prefs.getString(KEY_WIDGET_NAME_1, null)?.takeIf { it.isNotBlank() }
-                ?: fallbackNames.getOrNull(0)?.takeIf { it.isNotBlank() }
-                ?: "Saya")
-                .split(" ").firstOrNull() ?: "Saya"
-            val name2 = (prefs.getString(KEY_WIDGET_NAME_2, null)?.takeIf { it.isNotBlank() }
-                ?: fallbackNames.getOrNull(1)?.takeIf { it.isNotBlank() }
-                ?: "Pasangan")
-                .split(" ").firstOrNull() ?: "Pasangan"
-            val isMale1 = prefs.getBoolean(KEY_WIDGET_IS_MALE_1, true)
-            val days = prefs.getString(KEY_WIDGET_DAYS, "0 Hari") ?: "0 Hari"
-            val place = prefs.getString(KEY_WIDGET_PARTNER_PLACE, "Menunggu lokasi")
-                ?: "Menunggu lokasi"
-            val distance = prefs.getString(KEY_WIDGET_DISTANCE, "—") ?: "—"
-            val battery = prefs.getString(KEY_WIDGET_BATTERY, "—")?.ifBlank { "—" } ?: "—"
-            val updated = prefs.getString(KEY_WIDGET_UPDATED, "Sinkron")?.ifBlank { "Sinkron" } ?: "Sinkron"
-            val subtitle = prefs.getString(KEY_WIDGET_SUBTITLE, null)?.takeIf { it.isNotBlank() }
-                ?: if (distance == "—") "Ketuk untuk sinkron" else "Jarak kita berdua"
-
+        internal fun launchPendingIntent(context: Context): PendingIntent {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-            val pi = PendingIntent.getActivity(context, 75430, launchIntent, flags)
+            return PendingIntent.getActivity(context, 75430, launchIntent, flags)
+        }
+
+        private fun buildViews(context: Context): RemoteViews {
+            val prefs = context.getSharedPreferences(
+                UsPersistentLocationService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            val name2 = (prefs.getString(KEY_WIDGET_NAME_2, "Pasangan") ?: "Pasangan")
+                .split(" ").firstOrNull()?.takeIf { it.isNotBlank() } ?: "Pasangan"
+            val isMale1 = prefs.getBoolean(KEY_WIDGET_IS_MALE_1, true)
+            val place = (prefs.getString(KEY_WIDGET_PARTNER_PLACE, "Menunggu lokasi") ?: "Menunggu lokasi")
+                .replace("📍 ", "")
+            val distance = prefs.getString(KEY_WIDGET_DISTANCE, "—") ?: "—"
+            val battery = prefs.getString(KEY_WIDGET_BATTERY, "—")?.ifBlank { "—" } ?: "—"
+            val updated = prefs.getString(KEY_WIDGET_UPDATED, "Sinkron")?.ifBlank { "Sinkron" } ?: "Sinkron"
+            val screenLabel = prefs.getString(KEY_WIDGET_SCREEN_LABEL, "") ?: ""
+            val isScreenOn = prefs.getBoolean(KEY_WIDGET_SCREEN_ON, false)
+
+            val statusParts = mutableListOf<String>()
+            if (screenLabel.isNotBlank()) statusParts.add(screenLabel)
+            if (updated.isNotBlank()) statusParts.add(updated)
+            val statusLine = if (statusParts.isEmpty()) "Sinkronisasi aktif" else statusParts.joinToString(" • ")
+
+            val mapBg = UsWidgetRenderer.renderMapBackground()
+            val partnerAvatar = UsWidgetRenderer.loadCircularAvatar(
+                context = context,
+                slot = 2,
+                initial = name2,
+                isMale = !isMale1,
+                sizePx = 144,
+                borderPx = 7f,
+                showDot = screenLabel.isNotBlank(),
+                dotOnline = isScreenOn
+            )
 
             return RemoteViews(context.packageName, R.layout.us_couple_widget).apply {
-                setImageViewResource(
-                    R.id.widget_mascot_left,
-                    if (isMale1) R.drawable.ic_mascot_blue else R.drawable.ic_mascot_pink
-                )
-                setImageViewResource(
-                    R.id.widget_mascot_right,
-                    if (isMale1) R.drawable.ic_mascot_pink else R.drawable.ic_mascot_blue
-                )
-                setTextViewText(R.id.widget_name_left, name1)
-                setTextViewText(R.id.widget_name_right, name2)
+                setImageViewBitmap(R.id.widget_bg_image, mapBg)
+                setImageViewBitmap(R.id.widget_partner_avatar, partnerAvatar)
+                setTextViewText(R.id.widget_partner_place, place)
+                setTextViewText(R.id.widget_status_line, statusLine)
+                setTextViewText(R.id.widget_battery_pill, "🔋 $battery")
                 setTextViewText(
-                    R.id.widget_days_together,
-                    if (days.startsWith("♥")) days else "♥ $days"
+                    R.id.widget_distance,
+                    if (distance == "—") "Us" else distance
                 )
-                setTextViewText(R.id.widget_distance, distance)
-                setTextViewText(R.id.widget_subtitle, subtitle)
-                setTextViewText(R.id.widget_partner_place, place.replace("📍 ", ""))
-                setTextViewText(R.id.widget_battery, battery)
-                setTextViewText(R.id.widget_updated, updated)
-                setOnClickPendingIntent(R.id.us_widget_root, pi)
+                setOnClickPendingIntent(R.id.us_widget_root, launchPendingIntent(context))
             }
         }
     }
@@ -104,9 +110,6 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        val views = buildViews(context)
-        for (appWidgetId in appWidgetIds) {
-            appWidgetManager.updateAppWidget(appWidgetId, views)
-        }
+        updateProvider(context)
     }
 }
