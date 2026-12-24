@@ -986,6 +986,7 @@ class LocationRepository {
     bool isScreenOn = false,
     String moodMessage = '',
     String moodSender = '',
+    String sinceText = '',
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
@@ -995,6 +996,7 @@ class LocationRepository {
         'name2': name2,
         'isMale1': isMale1,
         'daysTogether': daysTogether,
+        'sinceText': sinceText,
         'partnerPlace': partnerPlace,
         'distanceText': distanceText,
         'batteryText': batteryText,

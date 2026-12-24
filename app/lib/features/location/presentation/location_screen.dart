@@ -507,6 +507,9 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         name2: partnerName,
         isMale1: isUserMale,
         daysTogether: '$daysTogether Hari',
+        sinceText: hasStartDate
+            ? 'Sejak ${Formatters.formatReadableDate(startDate)}'
+            : 'Hari bersama kita',
         partnerPlace: currentLocationDetail ?? partnerPlace,
         distanceText: currentDistanceText,
         batteryText: partnerBatteryText != '—' ? partnerBatteryText : '—',

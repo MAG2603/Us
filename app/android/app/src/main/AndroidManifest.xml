@@ -126,7 +126,7 @@
         <receiver
             android:name=".UsSquareWidgetProvider"
             android:exported="true"
-            android:label="Us — Special Day (Kotak)">
+            android:label="Us — Lama Bersama (Kotak)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

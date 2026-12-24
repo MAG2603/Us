@@ -268,6 +268,7 @@ class MainActivity : FlutterActivity() {
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_NAME_2, call.argument<String>("name2") ?: "")
                                 .putBoolean(UsCoupleWidgetProvider.KEY_WIDGET_IS_MALE_1, call.argument<Boolean>("isMale1") ?: true)
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_DAYS, call.argument<String>("daysTogether") ?: "0 Hari")
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_SINCE, call.argument<String>("sinceText") ?: "")
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_PARTNER_PLACE, call.argument<String>("partnerPlace") ?: "Menunggu lokasi")
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_DISTANCE, call.argument<String>("distanceText") ?: "—")
                                 .putString(UsCoupleWidgetProvider.KEY_WIDGET_BATTERY, call.argument<String>("batteryText") ?: "—")

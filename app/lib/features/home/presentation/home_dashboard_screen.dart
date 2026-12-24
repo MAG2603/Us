@@ -352,6 +352,9 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
       name2: partnerName,
       isMale1: effectiveUser.isMale,
       daysTogether: '$daysTogether Hari',
+      sinceText: hasStartDate
+          ? 'Sejak ${Formatters.formatReadableDate(startDate)}'
+          : 'Hari bersama kita',
       partnerPlace: partnerPlaceLabel != 'Menunggu pembaruan lokasi' &&
               partnerPlaceLabel != 'Menunggu pasangan terhubung'
           ? partnerPlaceLabel

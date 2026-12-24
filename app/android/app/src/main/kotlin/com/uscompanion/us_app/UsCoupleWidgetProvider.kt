@@ -10,9 +10,10 @@ import android.os.Build
 import android.widget.RemoteViews
 
 /**
- * Widget 1 (Fixed 4x2): "Us — Lokasi Pasangan" bergaya peta bersih persis referensi Love8:
- * Ikon rumah/lokasi + nama tempat di kiri atas, pil baterai putih bersih di kiri bawah,
- * dan foto profil asli pasangan di kanan atas halo radar + pil ungu status layar/waktu.
+ * Widget 1 (Fixed 4x2): "Us — Lokasi Pasangan"
+ * - Pin foto profil asli pasangan tepat di tengah peta di atas halo radar GPS
+ * - Baris atas: pil lokasi (ikon rumah/pin + nama tempat) & pil jarak / sedang bersama
+ * - Baris bawah: bar putih informatif (nama pasangan, status layar HP, baterai, & waktu update)
  */
 class UsCoupleWidgetProvider : AppWidgetProvider() {
 
@@ -22,6 +23,7 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
         const val KEY_WIDGET_NAME_2 = "widget_name_2"
         const val KEY_WIDGET_IS_MALE_1 = "widget_is_male_1"
         const val KEY_WIDGET_DAYS = "widget_days_together"
+        const val KEY_WIDGET_SINCE = "widget_since_text"
         const val KEY_WIDGET_PARTNER_PLACE = "widget_partner_place"
         const val KEY_WIDGET_DISTANCE = "widget_distance"
         const val KEY_WIDGET_BATTERY = "widget_battery"
@@ -70,6 +72,8 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             val rawPlace = (prefs.getString(KEY_WIDGET_PARTNER_PLACE, "Menunggu lokasi") ?: "Menunggu lokasi")
                 .replace("📍 ", "")
                 .trim()
+            val distance = (prefs.getString(KEY_WIDGET_DISTANCE, "—") ?: "—").trim()
+            val subtitle = (prefs.getString(KEY_WIDGET_SUBTITLE, "") ?: "").trim()
             val battery = prefs.getString(KEY_WIDGET_BATTERY, "—")?.ifBlank { "—" } ?: "—"
             val updated = prefs.getString(KEY_WIDGET_UPDATED, "Sinkron")?.ifBlank { "Sinkron" } ?: "Sinkron"
             val screenLabel = prefs.getString(KEY_WIDGET_SCREEN_LABEL, "") ?: ""
@@ -81,23 +85,34 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
                     lowerPlace.contains("kos") ||
                     lowerPlace.contains("home")
 
-            val badgeText = when {
-                isScreenOn -> "Buka HP"
-                screenLabel.contains("mnt") -> screenLabel.substringAfter("• ").replace(" lalu", "").trim()
-                screenLabel.contains("jam") -> screenLabel.substringAfter("• ").replace(" lalu", "").trim()
-                updated.isNotBlank() && updated != "Sinkron" -> updated.replace(" lalu", "").trim()
-                else -> "Aktif"
+            val isTogether = subtitle.lowercase().contains("berdua") ||
+                    lowerPlace.contains("bersama")
+            val distanceBadge = when {
+                isTogether -> "💕 Bersama"
+                distance.isNotBlank() && distance != "—" -> distance
+                else -> "Us ♥"
+            }
+
+            val infoParts = mutableListOf(name2)
+            if (screenLabel.isNotBlank()) {
+                infoParts.add(if (isScreenOn) "🟢 Buka HP" else "🔒 Terkunci")
+            }
+            infoParts.add("🔋 $battery")
+            val infoLeft = infoParts.joinToString(" · ")
+
+            val updatedShort = when {
+                updated == "Sinkron" -> "Sinkron"
+                updated.contains("lalu") -> updated
+                else -> "$updated lalu"
             }
 
             val mapBg = UsWidgetRenderer.renderMapBackground()
             val placeIcon = UsWidgetRenderer.renderPlaceBadgeIcon(isHomeLike = isHomeLike)
-            val partnerAvatar = UsWidgetRenderer.loadCircularAvatar(
+            val partnerPin = UsWidgetRenderer.loadCenteredMapPinAvatar(
                 context = context,
                 slot = 2,
                 initial = name2,
                 isMale = !isMale1,
-                sizePx = 176,
-                borderPx = 9f,
                 showDot = screenLabel.isNotBlank(),
                 dotOnline = isScreenOn
             )
@@ -105,10 +120,11 @@ class UsCoupleWidgetProvider : AppWidgetProvider() {
             return RemoteViews(context.packageName, R.layout.us_couple_widget).apply {
                 setImageViewBitmap(R.id.widget_bg_image, mapBg)
                 setImageViewBitmap(R.id.widget_place_icon, placeIcon)
-                setImageViewBitmap(R.id.widget_partner_avatar, partnerAvatar)
+                setImageViewBitmap(R.id.widget_partner_avatar, partnerPin)
                 setTextViewText(R.id.widget_partner_place, rawPlace)
-                setTextViewText(R.id.widget_status_line, badgeText)
-                setTextViewText(R.id.widget_battery_pill, "🔋 $battery")
+                setTextViewText(R.id.widget_distance_pill, distanceBadge)
+                setTextViewText(R.id.widget_info_left, infoLeft)
+                setTextViewText(R.id.widget_updated_pill, updatedShort)
                 setOnClickPendingIntent(R.id.us_widget_root, launchPendingIntent(context))
             }
         }
