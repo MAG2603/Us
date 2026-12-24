@@ -62,6 +62,7 @@ class UsPersistentLocationService : Service() {
         const val KEY_UID = "uid"
         const val KEY_COUPLE_ID = "couple_id"
         const val KEY_SHARING_ENABLED = "sharing_enabled"
+        const val KEY_HISTORY_24H_ENABLED = "history_24h_enabled"
         const val KEY_PLACES_JSON = "places_json"
         const val KEY_LAST_LAT = "last_lat"
         const val KEY_LAST_LNG = "last_lng"
@@ -825,10 +826,11 @@ class UsPersistentLocationService : Service() {
             Log.w(TAG, "Exception unggah lokasi latar belakang: ${e.message}")
         }
 
-        // Hanya catat riwayat singgah bila benar-benar DIAM (bukan sedang melaju & bukan koordinat cache lama)
+        // Hanya catat riwayat singgah bila Riwayat 24 jam aktif, benar-benar DIAM, dan bukan koordinat cache lama
+        val history24hEnabled = prefs.getBoolean(KEY_HISTORY_24H_ENABLED, true)
         val isConfidentlyStationary = !isSyntheticCache && !isMovingState &&
                 (matchedPlace != null || stationaryStreak >= 2 || distFromPrevFix <= 20.0)
-        if (!MainActivity.isFlutterEngineActive && coupleId.isNotBlank() && acc <= 100.0 && isConfidentlyStationary) {
+        if (history24hEnabled && !MainActivity.isFlutterEngineActive && coupleId.isNotBlank() && acc <= 100.0 && isConfidentlyStationary) {
             recordOfflineOrOnlineStayHistory(
                 uid = uid,
                 coupleId = coupleId,
@@ -838,6 +840,7 @@ class UsPersistentLocationService : Service() {
                 nowMs = nowMs
             )
         }
+        UsCoupleWidgetProvider.updateAll(this)
     }
 
     @SuppressLint("MissingPermission")

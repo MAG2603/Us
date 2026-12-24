@@ -19,6 +19,7 @@ import '../../location/domain/location_models.dart';
 import '../../location/presentation/place_picker_dialog.dart';
 import '../../moments/data/moments_repository.dart';
 import '../../moments/presentation/relationship_date_picker.dart';
+import 'tracking_health_card.dart';
 
 /// Layar "Pengaturan" (Tab Akun) persis sesuai Screenshot 1 & 2 desain Lovable UI v1:
 /// - Judul "Pengaturan"
@@ -44,8 +45,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _geofenceAlerts =
-        ref.read(locationRepositoryProvider).isGeofenceAlertsEnabled;
+    final locRepo = ref.read(locationRepositoryProvider);
+    _surpriseMode = locRepo.isSurpriseModeEnabled;
+    _history24h = locRepo.isHistory24hEnabled;
+    _geofenceAlerts = locRepo.isGeofenceAlertsEnabled;
   }
 
   IconData _iconFromName(String name) {
@@ -395,13 +398,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       setState(() {
                         if (val) _surpriseMode = false;
                       });
-                      await ref
-                          .read(locationRepositoryProvider)
-                          .updateLocationSettings(
-                            uid: user.uid,
-                            coupleId: couple?.coupleId,
-                            sharingEnabled: val,
-                          );
+                      final locRepo = ref.read(locationRepositoryProvider);
+                      if (val) {
+                        await locRepo.setSurpriseModeEnabled(
+                          uid: user.uid,
+                          coupleId: couple?.coupleId,
+                          enabled: false,
+                        );
+                      } else {
+                        await locRepo.updateLocationSettings(
+                          uid: user.uid,
+                          coupleId: couple?.coupleId,
+                          sharingEnabled: false,
+                        );
+                      }
                     },
                   ),
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -417,10 +427,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       setState(() => _surpriseMode = val);
                       await ref
                           .read(locationRepositoryProvider)
-                          .updateLocationSettings(
+                          .setSurpriseModeEnabled(
                             uid: user.uid,
                             coupleId: couple?.coupleId,
-                            sharingEnabled: !val,
+                            enabled: val,
                           );
                     },
                   ),
@@ -433,7 +443,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     subtitle: 'Matikan untuk hemat penyimpanan',
                     value: _history24h,
                     activeColor: UsColors.primaryBlue,
-                    onChanged: (val) => setState(() => _history24h = val),
+                    onChanged: (val) async {
+                      setState(() => _history24h = val);
+                      await ref
+                          .read(locationRepositoryProvider)
+                          .setHistory24hEnabled(val);
+                    },
                   ),
                 ],
               ),
@@ -562,6 +577,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       }).toList(),
                     ),
             ),
+            const SizedBox(height: 24),
+
+            // 4b. SEKSI "Kesehatan pelacakan"
+            const Text(
+              'Kesehatan pelacakan',
+              style: TextStyle(
+                color: UsColors.textPrimary,
+                fontSize: 17.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const TrackingHealthCard(),
             const SizedBox(height: 24),
 
             // 5. SEKSI "Notifikasi"

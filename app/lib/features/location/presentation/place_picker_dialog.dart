@@ -143,7 +143,7 @@ class _PlacePickerDialogState extends State<PlacePickerDialog> {
             children: [
               TileLayer(
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.us.couple.app',
+                userAgentPackageName: 'com.uscompanion.us_app',
                 maxZoom: 19,
               ),
               // Lingkaran estimasi radius visual tempat yang sedang dipilih

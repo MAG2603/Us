@@ -13,6 +13,8 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/us_widgets.dart';
 import '../../auth/data/auth_and_couple_repository.dart';
 import '../../auth/domain/user_and_couple_models.dart';
+import '../../couple/data/couple_status_service.dart';
+import '../../couple/presentation/couple_mood_sheet.dart';
 import '../data/location_repository.dart';
 import '../domain/location_models.dart';
 import '../../moments/data/moments_repository.dart';
@@ -87,6 +89,8 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
   Stream<List<LocationStay>>? _cachedStayStream;
   String? _cachedStayCoupleId;
   String? _cachedStayUid;
+  final ValueNotifier<List<LocationStay>> _stayTrailNotifier =
+      ValueNotifier<List<LocationStay>>(const []);
 
   Stream<List<LocationStay>> _getStayHistoryStream({
     required String coupleId,
@@ -99,10 +103,21 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
     }
     _cachedStayCoupleId = coupleId;
     _cachedStayUid = uid;
-    _cachedStayStream = _locRepo.watch24hStayHistory(
-      coupleId: coupleId,
-      uid: uid,
-    );
+    _cachedStayStream = _locRepo
+        .watch24hStayHistory(
+          coupleId: coupleId,
+          uid: uid,
+        )
+        .map((stays) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _cachedStayCoupleId == coupleId &&
+                _cachedStayUid == uid) {
+              _stayTrailNotifier.value = stays;
+            }
+          });
+          return stays;
+        });
     return _cachedStayStream!;
   }
 
@@ -164,6 +179,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
   void dispose() {
     _freshnessTicker?.cancel();
     _cameraNotifier.dispose();
+    _stayTrailNotifier.dispose();
     super.dispose();
   }
 
@@ -483,6 +499,14 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
         isMale2: !isUserMale,
         isOngoing: false,
       );
+      _locRepo.syncHomeWidgetData(
+        coupleNames: '${user.displayName} & $partnerName',
+        daysTogether: '$daysTogether Hari',
+        partnerPlace: currentLocationDetail ?? partnerPlace,
+        distanceText: currentDistanceText,
+        batteryText: partnerBatteryText != '—' ? partnerBatteryText : '',
+        updatedText: updatedText != '—' ? updatedText : '',
+      );
     }
 
     const double sheetOverlap = 34.0;
@@ -553,8 +577,43 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                       TileLayer(
                         key: ValueKey(_selectedMapMode),
                         urlTemplate: _selectedMapMode.urlTemplate,
-                        userAgentPackageName: 'com.us.couple.app',
+                        userAgentPackageName: 'com.uscompanion.us_app',
+                        keepBuffer: 2,
+                        panBuffer: 1,
+                        evictErrorTileStrategy:
+                            EvictErrorTileStrategy.notVisibleRespectMargin,
                         maxZoom: 19,
+                      ),
+
+                      // Jejak Rute Perjalanan 24 Jam (Polyline dari riwayat singgah kronologis — satu subscription)
+                      ValueListenableBuilder<List<LocationStay>>(
+                        valueListenable: _stayTrailNotifier,
+                        builder: (context, stays, _) {
+                          if (stays.length < 2) {
+                            return const SizedBox.shrink();
+                          }
+                          final sorted = List<LocationStay>.from(stays)
+                            ..sort((a, b) => a.arrivedAt.compareTo(b.arrivedAt));
+                          final points = sorted
+                              .map((s) => LatLng(s.latitude, s.longitude))
+                              .toList();
+                          final trailColor = _showMyHistory
+                              ? myColor.withValues(alpha: 0.65)
+                              : partnerColor.withValues(alpha: 0.65);
+                          return PolylineLayer(
+                            key: const ValueKey('history_trail_polyline_layer'),
+                            polylines: [
+                              Polyline(
+                                points: points,
+                                color: trailColor,
+                                strokeWidth: 3.0,
+                                pattern: StrokePattern.dashed(
+                                  segments: [6, 6],
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
 
                       // Lingkaran Akurasi GPS Saya & Pasangan (Peta Bersih Tanpa Polusi Lingkaran Geofence)
@@ -889,36 +948,138 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                   Positioned(
                     right: 18,
                     top: 14,
-                    child: GestureDetector(
-                      onTap: () => _showMapStyleSheet(
-                        context,
-                        user,
-                        couple,
-                        mySettings,
-                        myLoc,
-                      ),
-                      child: Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.96),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF0F172A)
-                                  .withValues(alpha: 0.08),
-                              blurRadius: 14,
-                              offset: const Offset(0, 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GestureDetector(
+                          onTap: () => _showMapStyleSheet(
+                            context,
+                            user,
+                            couple,
+                            mySettings,
+                            myLoc,
+                          ),
+                          child: Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.96),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF0F172A)
+                                      .withValues(alpha: 0.08),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
                             ),
-                          ],
+                            child: const Icon(
+                              Icons.layers_rounded,
+                              color: UsColors.textPrimary,
+                              size: 22,
+                            ),
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.layers_rounded,
-                          color: UsColors.textPrimary,
-                          size: 22,
+                        const SizedBox(height: 8),
+                        GestureDetector(
+                          onTap: () => showCoupleMoodSheet(
+                            context: context,
+                            ref: ref,
+                            user: user,
+                            couple: couple,
+                          ),
+                          child: Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.96),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF0F172A)
+                                      .withValues(alpha: 0.08),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.favorite_rounded,
+                              color: UsColors.primaryPink,
+                              size: 21,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
+                  ),
+
+                  // Gelembung Status Singkat / "Kangen" Pasangan di atas Peta (bila aktif < 12 jam)
+                  Builder(
+                    builder: (context) {
+                      final partnerMood =
+                          ref.watch(partnerMoodStatusStreamProvider).value;
+                      if (partnerMood == null || !partnerMood.isFresh) {
+                        return const SizedBox.shrink();
+                      }
+                      return Positioned(
+                        left: 16,
+                        top: 68,
+                        child: GestureDetector(
+                          onTap: () => showCoupleMoodSheet(
+                            context: context,
+                            ref: ref,
+                            user: user,
+                            couple: couple,
+                          ),
+                          child: Container(
+                            constraints: BoxConstraints(maxWidth: mapWidth - 88),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFDF2F8).withValues(alpha: 0.96),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFF9A8D4),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: UsColors.primaryPink
+                                      .withValues(alpha: 0.14),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.favorite_rounded,
+                                  size: 13,
+                                  color: UsColors.primaryPink,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    '$partnerName: ${partnerMood.message}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF9D174D),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
 
                   // Tombol Kanan Bawah Peta: Street View Cepat & Kembali ke Tampilan Dua Posisi Pasangan

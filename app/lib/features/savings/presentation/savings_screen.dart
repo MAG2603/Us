@@ -10,6 +10,7 @@ import '../../auth/data/auth_and_couple_repository.dart';
 import '../../auth/domain/user_and_couple_models.dart';
 import '../data/savings_repository.dart';
 import '../domain/savings_transaction_model.dart';
+import 'savings_recap_sheet.dart';
 
 /// Layar "Tabungan" & "Tambah Transaksi" persis sesuai desain Lovable UI v1:
 /// - Header: "Tabungan" + "Catatan bersama · real-time"
@@ -772,17 +773,19 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
             ),
             const SizedBox(height: 18),
 
-            // 6. HEADER PERIODE (Bulan & Tahun & Net Balance)
+            // 6. HEADER PERIODE (Bulan & Tahun, Net Balance, & Rekap Bulanan/Ekspor)
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  headerPeriodTitle,
-                  style: const TextStyle(
-                    color: Color(0xFF0F172A),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
+                Expanded(
+                  child: Text(
+                    headerPeriodTitle,
+                    style: const TextStyle(
+                      color: Color(0xFF0F172A),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 Text(
@@ -793,8 +796,50 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
                     color: netPeriodBalance >= 0
                         ? const Color(0xFF10B981)
                         : const Color(0xFFEF4444),
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () => showSavingsRecapSheet(
+                    context: context,
+                    user: user,
+                    couple: couple,
+                    transactions: rawTransactions,
+                    totalBalanceIdr: effectiveBalance,
+                    myColor: myColor,
+                    partnerColor: partnerColor,
+                  ),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: UsColors.blueSurface,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.bar_chart_rounded,
+                          size: 14,
+                          color: UsColors.primaryBlue,
+                        ),
+                        SizedBox(width: 3),
+                        Text(
+                          'Rekap',
+                          style: TextStyle(
+                            color: UsColors.primaryBlue,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],

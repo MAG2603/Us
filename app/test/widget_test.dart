@@ -14,6 +14,7 @@ import 'package:us_app/core/utils/formatters.dart';
 import 'package:us_app/core/widgets/us_widgets.dart';
 import 'package:us_app/features/auth/data/auth_and_couple_repository.dart';
 import 'package:us_app/features/auth/domain/user_and_couple_models.dart';
+import 'package:us_app/features/couple/data/couple_status_service.dart';
 import 'package:us_app/features/home/presentation/home_dashboard_screen.dart';
 import 'package:us_app/features/location/data/location_repository.dart';
 import 'package:us_app/features/location/domain/location_models.dart';
@@ -1332,8 +1333,8 @@ void main() {
         'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t',
       );
       final releaseInfo = OtaReleaseInfo(
-        versionText: '1.0.14',
-        buildNumber: 15,
+        versionText: '1.0.15',
+        buildNumber: 16,
         apkDownloadUrl: driveDirect,
         publishedAt: t0,
       );
@@ -1347,19 +1348,19 @@ void main() {
 
       // 7. GitHub Releases OTA JSON Parser (MAG2603/Us)
       final ghParsed = OtaUpdateService.parseGitHubReleaseJson({
-        'tag_name': 'v1.0.14+15',
+        'tag_name': 'v1.0.15+16',
         'published_at': '2026-11-28T14:00:00Z',
         'assets': [
           {
             'name': 'Us-App-Release.apk',
             'browser_download_url':
-                'https://github.com/MAG2603/Us/releases/download/v1.0.14%2B15/Us-App-Release.apk',
+                'https://github.com/MAG2603/Us/releases/download/v1.0.15%2B16/Us-App-Release.apk',
           },
         ],
       });
       expect(ghParsed, isNotNull);
-      expect(ghParsed!.versionText, '1.0.14');
-      expect(ghParsed.buildNumber, 15);
+      expect(ghParsed!.versionText, '1.0.15');
+      expect(ghParsed.buildNumber, 16);
       expect(
         ghParsed.isNewerThan(
           OtaUpdateService.currentBuildNumber,
@@ -1394,10 +1395,10 @@ void main() {
             latestOtaReleaseStreamProvider.overrideWith(
               (ref) => Stream.value(
                 OtaReleaseInfo(
-                  versionText: '1.0.14',
-                  buildNumber: 15,
+                  versionText: '1.0.15',
+                  buildNumber: 16,
                   apkDownloadUrl:
-                      'https://github.com/MAG2603/Us/releases/download/v1.0.14%2B15/Us-App-Release.apk',
+                      'https://github.com/MAG2603/Us/releases/download/v1.0.15%2B16/Us-App-Release.apk',
                   publishedAt: DateTime(2026, 12, 22),
                 ),
               ),
@@ -1408,13 +1409,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Update v1.0.14 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.15 tersedia'), findsOneWidget);
       expect(find.text('Update'), findsOneWidget);
 
       // Masuk ke form Login -> banner tetap tampil tanpa login
       await tester.tap(find.text('Mulai Sekarang'));
       await tester.pumpAndSettle();
-      expect(find.text('Update v1.0.14 tersedia'), findsOneWidget);
+      expect(find.text('Update v1.0.15 tersedia'), findsOneWidget);
 
       // 2. Sudah versi terbaru -> banner disembunyikan (pakai Key baru agar ProviderScope fresh)
       await tester.pumpWidget(
@@ -1595,6 +1596,64 @@ void main() {
         recordedAt: t0.add(const Duration(seconds: 15)),
       );
       expect(briefSlowdown, ActivityEstimate.vehicleLikely);
+    },
+  );
+
+  test(
+    'Persisted Location Toggles & CoupleMoodStatus (Kangen/Mood) bekerja end-to-end',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      // 1. Mode kejutan & Riwayat 24 jam tersimpan permanen di SharedPreferences
+      final locRepo = LocationRepository(
+        isFirebaseAvailable: false,
+        prefs: prefs,
+      );
+      expect(locRepo.isSurpriseModeEnabled, isFalse);
+      expect(locRepo.isHistory24hEnabled, isTrue);
+
+      await locRepo.setSurpriseModeEnabled(
+        uid: 'u1',
+        coupleId: 'c1',
+        enabled: true,
+      );
+      await locRepo.setHistory24hEnabled(false);
+
+      // Instance baru membaca ulang dari prefs -> nilai tetap terjaga
+      final locRepoReloaded = LocationRepository(
+        isFirebaseAvailable: false,
+        prefs: prefs,
+      );
+      expect(locRepoReloaded.isSurpriseModeEnabled, isTrue);
+      expect(locRepoReloaded.isHistory24hEnabled, isFalse);
+      expect(locRepoReloaded.getUserSettingsSync('u1').sharingEnabled, isFalse);
+
+      // 2. CoupleStatusService (Kangen/Mood) tersimpan & terbaca real-time
+      final statusSvc = CoupleStatusService(
+        isFirebaseAvailable: false,
+        prefs: prefs,
+      );
+      final sender = UserProfile(
+        uid: 'u1',
+        email: 'a@us.couple',
+        displayName: 'Affan',
+        createdAt: DateTime(2026, 12, 24),
+        updatedAt: DateTime(2026, 12, 24),
+      );
+      await statusSvc.sendStatus(
+        coupleId: 'c1',
+        sender: sender,
+        message: 'Lagi kangen 💕',
+        isPoke: true,
+      );
+      final received = await statusSvc
+          .watchStatus(coupleId: 'c1', targetUid: 'u1')
+          .first;
+      expect(received, isNotNull);
+      expect(received!.message, 'Lagi kangen 💕');
+      expect(received.isPoke, isTrue);
+      expect(received.isFresh, isTrue);
     },
   );
 }

@@ -10,6 +10,8 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/us_widgets.dart';
 import '../../auth/data/auth_and_couple_repository.dart';
 import '../../auth/domain/user_and_couple_models.dart';
+import '../../couple/data/couple_status_service.dart';
+import '../../couple/presentation/couple_mood_sheet.dart';
 import '../../location/data/location_repository.dart';
 import '../../location/domain/location_models.dart';
 import '../../moments/data/moments_repository.dart';
@@ -902,6 +904,67 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                       ),
                     ],
                   ),
+                  Builder(
+                    builder: (context) {
+                      final partnerMood =
+                          ref.watch(partnerMoodStatusStreamProvider).value;
+                      if (partnerMood == null || !partnerMood.isFresh) {
+                        return const SizedBox.shrink();
+                      }
+                      return GestureDetector(
+                        onTap: () => showCoupleMoodSheet(
+                          context: context,
+                          ref: ref,
+                          user: user,
+                          couple: couple,
+                        ),
+                        child: Container(
+                          margin: const EdgeInsets.only(top: 12),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: UsColors.pinkSurface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFFFBCFE8),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.favorite_rounded,
+                                size: 15,
+                                color: UsColors.primaryPink,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '$partnerName: ${partnerMood.message}',
+                                  style: const TextStyle(
+                                    color: Color(0xFF9D174D),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const Text(
+                                'Balas',
+                                style: TextStyle(
+                                  color: UsColors.primaryPink,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -1061,7 +1124,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
             ),
             const SizedBox(height: 14),
 
-            // 4. 3-KOLOM TOMBOL AKSI CEPAT ("Lihat peta", "Nabung", "Hari penting")
+            // 4. 4-KOLOM TOMBOL AKSI CEPAT ("Lihat peta", "Nabung", "Hari penting", "Kangen")
             Row(
               children: [
                 Expanded(
@@ -1073,7 +1136,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                     onTap: () => widget.onNavigateTab(1),
                   ),
                 ),
-                const SizedBox(width: 11),
+                const SizedBox(width: 9),
                 Expanded(
                   child: _buildQuickActionTile(
                     icon: Icons.savings_outlined,
@@ -1083,7 +1146,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                     onTap: () => widget.onNavigateTab(3),
                   ),
                 ),
-                const SizedBox(width: 11),
+                const SizedBox(width: 9),
                 Expanded(
                   child: _buildQuickActionTile(
                     icon: Icons.calendar_today_outlined,
@@ -1091,6 +1154,21 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen>
                     iconColor: UsColors.primaryBlue,
                     label: 'Hari penting',
                     onTap: () => widget.onNavigateTab(2),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: _buildQuickActionTile(
+                    icon: Icons.favorite_rounded,
+                    iconBgColor: UsColors.pinkSurface,
+                    iconColor: UsColors.primaryPink,
+                    label: 'Kangen',
+                    onTap: () => showCoupleMoodSheet(
+                      context: context,
+                      ref: ref,
+                      user: user,
+                      couple: couple,
+                    ),
                   ),
                 ),
               ],

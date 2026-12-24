@@ -38,6 +38,32 @@ enum DeviceLocationPermissionState {
       this == DeviceLocationPermissionState.always;
 }
 
+/// Ringkasan status kesehatan izin & layanan pelacakan di perangkat saat ini.
+class TrackingHealthStatus {
+  final bool hasLocationPermission;
+  final bool hasBackgroundLocationPermission;
+  final bool isBatteryOptimizationIgnored;
+  final bool hasNotificationPermission;
+  final bool isGpsEnabled;
+  final int lastRealFixMs;
+
+  const TrackingHealthStatus({
+    required this.hasLocationPermission,
+    required this.hasBackgroundLocationPermission,
+    required this.isBatteryOptimizationIgnored,
+    required this.hasNotificationPermission,
+    required this.isGpsEnabled,
+    this.lastRealFixMs = 0,
+  });
+
+  bool get allHealthy =>
+      hasLocationPermission &&
+      hasBackgroundLocationPermission &&
+      isBatteryOptimizationIgnored &&
+      hasNotificationPermission &&
+      isGpsEnabled;
+}
+
 /// Repository yang mengelola:
 /// 1. Pemeriksaan & permintaan izin lokasi native (Android Fused Location & iOS Core Location).
 /// 2. Pengaturan privasi berbagi lokasi (`users/{uid}/location/settings`) — mati secara bawaan (*opt-in*).
@@ -849,6 +875,103 @@ class LocationRepository {
 
   /// Menyinkronkan konfigurasi pengguna & daftar tempat geofence ke Native Android Persistent Service
   /// agar pelacakan lokasi, heartbeat, dan respons ping tetap jalan 24/7 meskipun aplikasi ditutup semalaman.
+  static const _kSurpriseModeKey = 'us_surprise_mode_enabled';
+  static const _kHistory24hEnabledKey = 'us_history_24h_enabled';
+
+  bool get isSurpriseModeEnabled => _prefs.getBool(_kSurpriseModeKey) ?? false;
+
+  Future<void> setSurpriseModeEnabled({
+    required String uid,
+    String? coupleId,
+    required bool enabled,
+  }) async {
+    await _prefs.setBool(_kSurpriseModeKey, enabled);
+    await updateLocationSettings(
+      uid: uid,
+      coupleId: coupleId,
+      sharingEnabled: !enabled,
+    );
+  }
+
+  bool get isHistory24hEnabled => _prefs.getBool(_kHistory24hEnabledKey) ?? true;
+
+  Future<void> setHistory24hEnabled(bool enabled) async {
+    await _prefs.setBool(_kHistory24hEnabledKey, enabled);
+    final uid = _activeTrackingUid;
+    final coupleId = _activeTrackingCoupleId;
+    if (uid != null && uid.isNotEmpty) {
+      final settings = getUserSettingsSync(uid);
+      await _syncNativeTrackingConfig(
+        uid: uid,
+        coupleId: coupleId ?? settings.coupleId ?? '',
+        sharingEnabled: settings.sharingEnabled,
+      );
+    }
+  }
+
+  Future<TrackingHealthStatus> getTrackingHealthStatus() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      final perm = await checkDevicePermission();
+      return TrackingHealthStatus(
+        hasLocationPermission: perm.state.isGranted,
+        hasBackgroundLocationPermission:
+            perm.state == DeviceLocationPermissionState.always,
+        isBatteryOptimizationIgnored: true,
+        hasNotificationPermission: true,
+        isGpsEnabled:
+            perm.state != DeviceLocationPermissionState.serviceDisabled,
+      );
+    }
+    try {
+      final map = await _nativeChannel
+          .invokeMapMethod<String, dynamic>('getTrackingHealthStatus');
+      if (map != null) {
+        return TrackingHealthStatus(
+          hasLocationPermission: map['hasLocationPermission'] as bool? ?? false,
+          hasBackgroundLocationPermission:
+              map['hasBackgroundLocationPermission'] as bool? ?? false,
+          isBatteryOptimizationIgnored:
+              map['isBatteryOptimizationIgnored'] as bool? ?? false,
+          hasNotificationPermission:
+              map['hasNotificationPermission'] as bool? ?? false,
+          isGpsEnabled: map['isGpsEnabled'] as bool? ?? false,
+          lastRealFixMs: (map['lastRealFixMs'] as num?)?.toInt() ?? 0,
+        );
+      }
+    } catch (_) {}
+    final perm = await checkDevicePermission();
+    return TrackingHealthStatus(
+      hasLocationPermission: perm.state.isGranted,
+      hasBackgroundLocationPermission:
+          perm.state == DeviceLocationPermissionState.always,
+      isBatteryOptimizationIgnored: false,
+      hasNotificationPermission: true,
+      isGpsEnabled:
+          perm.state != DeviceLocationPermissionState.serviceDisabled,
+    );
+  }
+
+  Future<void> syncHomeWidgetData({
+    required String coupleNames,
+    required String daysTogether,
+    required String partnerPlace,
+    required String distanceText,
+    String batteryText = '',
+    String updatedText = '',
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _nativeChannel.invokeMethod('updateCoupleWidget', {
+        'coupleNames': coupleNames,
+        'daysTogether': daysTogether,
+        'partnerPlace': partnerPlace,
+        'distanceText': distanceText,
+        'batteryText': batteryText,
+        'updatedText': updatedText,
+      });
+    } catch (_) {}
+  }
+
   Future<void> _syncNativeTrackingConfig({
     required String uid,
     required String coupleId,
@@ -868,6 +991,7 @@ class LocationRepository {
         'uid': uid,
         'coupleId': coupleId,
         'sharingEnabled': sharingEnabled,
+        'history24hEnabled': isHistory24hEnabled,
         'placesJson': jsonEncode(placesList),
       });
     } catch (_) {}
@@ -1684,7 +1808,7 @@ class LocationRepository {
     required LocationSample sample,
     required List<SavedPlace> places,
   }) async {
-    if (!sample.isValidSample) return;
+    if (!sample.isValidSample || !isHistory24hEnabled) return;
 
     final key = '${coupleId}_$uid';
     final now = DateTime.now();

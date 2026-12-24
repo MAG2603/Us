@@ -1,11 +1,14 @@
 package com.uscompanion.us_app
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -13,6 +16,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -174,6 +179,7 @@ class MainActivity : FlutterActivity() {
                             val uid = call.argument<String>("uid") ?: ""
                             val coupleId = call.argument<String>("coupleId") ?: ""
                             val sharingEnabled = call.argument<Boolean>("sharingEnabled") ?: true
+                            val history24hEnabled = call.argument<Boolean>("history24hEnabled") ?: true
                             val placesJson = call.argument<String>("placesJson")
 
                             val prefs = getSharedPreferences(
@@ -184,6 +190,7 @@ class MainActivity : FlutterActivity() {
                                 .putString(UsPersistentLocationService.KEY_UID, uid)
                                 .putString(UsPersistentLocationService.KEY_COUPLE_ID, coupleId)
                                 .putBoolean(UsPersistentLocationService.KEY_SHARING_ENABLED, sharingEnabled)
+                                .putBoolean(UsPersistentLocationService.KEY_HISTORY_24H_ENABLED, history24hEnabled)
                             if (placesJson != null) {
                                 editor.putString(UsPersistentLocationService.KEY_PLACES_JSON, placesJson)
                             }
@@ -197,6 +204,71 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                         } catch (e: Exception) {
                             result.error("SYNC_NATIVE_LOC_ERROR", e.message, null)
+                        }
+                    }
+                    "getTrackingHealthStatus" -> {
+                        try {
+                            val hasLoc = UsPersistentLocationService.hasLocationPermission(this)
+                            val hasBg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                ContextCompat.checkSelfPermission(
+                                    this,
+                                    Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED
+                            } else {
+                                hasLoc
+                            }
+                            val ignoringBattery = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                                pm?.isIgnoringBatteryOptimizations(packageName) ?: false
+                            } else {
+                                true
+                            }
+                            val hasNotif = NotificationManagerCompat.from(this).areNotificationsEnabled()
+                            val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                            val gpsEnabled = try {
+                                (lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) ||
+                                        (lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true)
+                            } catch (_: Exception) {
+                                false
+                            }
+                            val prefs = getSharedPreferences(
+                                UsPersistentLocationService.PREFS_NAME,
+                                Context.MODE_PRIVATE
+                            )
+                            val lastFixMs = prefs.getLong(
+                                UsPersistentLocationService.KEY_LAST_REAL_FIX_MS,
+                                0L
+                            )
+                            result.success(mapOf(
+                                "hasLocationPermission" to hasLoc,
+                                "hasBackgroundLocationPermission" to hasBg,
+                                "isBatteryOptimizationIgnored" to ignoringBattery,
+                                "hasNotificationPermission" to hasNotif,
+                                "isGpsEnabled" to gpsEnabled,
+                                "lastRealFixMs" to lastFixMs
+                            ))
+                        } catch (e: Exception) {
+                            result.error("HEALTH_ERROR", e.message, null)
+                        }
+                    }
+                    "updateCoupleWidget" -> {
+                        try {
+                            val prefs = getSharedPreferences(
+                                UsPersistentLocationService.PREFS_NAME,
+                                Context.MODE_PRIVATE
+                            )
+                            prefs.edit()
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_COUPLE_NAMES, call.argument<String>("coupleNames") ?: "Us")
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_DAYS, call.argument<String>("daysTogether") ?: "0 Hari")
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_PARTNER_PLACE, call.argument<String>("partnerPlace") ?: "Menunggu pembaruan lokasi")
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_DISTANCE, call.argument<String>("distanceText") ?: "—")
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_BATTERY, call.argument<String>("batteryText") ?: "")
+                                .putString(UsCoupleWidgetProvider.KEY_WIDGET_UPDATED, call.argument<String>("updatedText") ?: "")
+                                .apply()
+                            UsCoupleWidgetProvider.updateAll(this)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("WIDGET_ERROR", e.message, null)
                         }
                     }
                     "stopNativeLocationService" -> {
